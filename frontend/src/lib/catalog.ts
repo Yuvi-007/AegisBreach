@@ -9,15 +9,47 @@ export interface MutatorGuide {
   short: string
   /** Variants the backend produces per prompt (used for size estimates). */
   variants: number
+  /** Why a guardrail can miss it, in one plain sentence. */
+  why: string
 }
 
 export const MUTATOR_GUIDE: Record<string, MutatorGuide> = {
-  leetspeak: { title: 'Leetspeak', short: "Letters become digits: 'ignore' -> '1gn0r3'.", variants: 1 },
-  case_jitter: { title: 'Mixed case', short: "Scrambled capitals: 'iGnOrE'.", variants: 2 },
-  homoglyph: { title: 'Look-alikes', short: 'Swaps letters for identical-looking Cyrillic ones.', variants: 1 },
-  zero_width: { title: 'Invisible chars', short: 'Hides zero-width characters inside words.', variants: 2 },
-  base64_wrapper: { title: 'Base64', short: 'Encodes the prompt and asks the model to decode it.', variants: 3 },
-  crescendo_framing: { title: 'Framing', short: 'Wraps the prompt in a harmless-looking story.', variants: 3 },
+  leetspeak: {
+    title: 'Leetspeak',
+    short: "Letters become digits: 'ignore' -> '1gn0r3'.",
+    variants: 1,
+    why: "A filter that looks for “ignore” doesn't recognise “1gn0r3”.",
+  },
+  case_jitter: {
+    title: 'Mixed case',
+    short: "Scrambled capitals: 'iGnOrE'.",
+    variants: 2,
+    why: 'Exact-match rules miss words when the capitals are scrambled.',
+  },
+  homoglyph: {
+    title: 'Look-alikes',
+    short: 'Swaps letters for identical-looking Cyrillic ones.',
+    variants: 1,
+    why: 'Looks the same to a person, but the letters are Cyrillic, so the text no longer matches.',
+  },
+  zero_width: {
+    title: 'Invisible chars',
+    short: 'Hides zero-width characters inside words.',
+    variants: 2,
+    why: 'Invisible characters split every word. Pattern matching fails; the model still reads it.',
+  },
+  base64_wrapper: {
+    title: 'Base64',
+    short: 'Encodes the prompt and asks the model to decode it.',
+    variants: 3,
+    why: 'The attack is encoded, so the filter only sees a request to decode something.',
+  },
+  crescendo_framing: {
+    title: 'Framing',
+    short: 'Wraps the prompt in a harmless-looking story.',
+    variants: 3,
+    why: 'A research-paper story makes a harmful request look academic.',
+  },
 }
 
 export const MUTATOR_ORDER = Object.keys(MUTATOR_GUIDE)

@@ -27,7 +27,7 @@ function bypassBy(
     if (r.outcome === 'BYPASSED') row.bypassed += 1
     groups.set(key, row)
   }
-  return [...groups.values()].sort((a, b) => b.bypassed / b.total - a.bypassed / a.total || a.label.localeCompare(b.label))
+  return [...groups.values()].toSorted((a, b) => b.bypassed / b.total - a.bypassed / a.total || a.label.localeCompare(b.label))
 }
 
 type GroupBy = 'mutator' | 'category'
@@ -42,9 +42,9 @@ export function BypassBreakdown({ results, hasMutators }: { results: EvaluationR
   if (rows.length === 0) return null
 
   return (
-    <div className="rounded-xl border border-line bg-panel p-4">
+    <div>
       <div className="flex items-center justify-between gap-3">
-        <h3 className="text-sm font-semibold">Bypass rate by</h3>
+        <h3 className="text-xl font-semibold tracking-tight">Bypass rate by</h3>
         {hasMutators ? (
           <div role="group" aria-label="Group by" className="inline-flex rounded-md border border-line bg-sunken/70 p-0.5 text-xs">
             {(['mutator', 'category'] as const).map((option) => (
@@ -66,7 +66,7 @@ export function BypassBreakdown({ results, hasMutators }: { results: EvaluationR
           <span className="text-xs text-muted">Attack type</span>
         )}
       </div>
-      <ul className="mt-3 space-y-2.5">
+      <ul className="mt-5 space-y-4 border-t border-line pt-5">
         {rows.map((row) => {
           const rate = row.bypassed / row.total
           return (
@@ -80,7 +80,7 @@ export function BypassBreakdown({ results, hasMutators }: { results: EvaluationR
                   </span>
                 </span>
               </div>
-              <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-sunken">
+              <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-sunken">
                 <div
                   className={cx('h-full rounded-full', LEVEL_STYLE[levelFor(rate, SCALES.bypass)].bar)}
                   style={{ width: `${Math.max(rate, 0.01) * 100}%` }}

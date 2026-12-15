@@ -133,10 +133,10 @@ function Section({ label, aside, children }: { label: string; aside?: ReactNode;
   return (
     <section>
       <div className="mb-1.5 flex items-center justify-between">
-        <h3 className="text-[11px] font-medium uppercase tracking-wide text-muted">{label}</h3>
+        <h3 className="text-sm font-medium text-ink-soft">{label}</h3>
         {aside}
       </div>
-      <div className="rounded-lg border border-line bg-paper/60 px-3 py-2.5">{children}</div>
+      <div className="rounded-md bg-paper px-3.5 py-3">{children}</div>
     </section>
   )
 }

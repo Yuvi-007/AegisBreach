@@ -1,6 +1,7 @@
 import type {
   Health,
   MutatorInfo,
+  MutatorPreview,
   RunAccepted,
   RunDetail,
   RunRequest,
@@ -94,6 +95,13 @@ export const api = {
   health: (signal?: AbortSignal) => request<Health>('/health', { signal }),
   mutators: (apiKey: string | null, signal?: AbortSignal) =>
     request<MutatorInfo[]>('/mutators', { apiKey, signal }),
+  previewMutators: (apiKey: string | null, text: string, mutatorNames: string[] = [], signal?: AbortSignal) =>
+    request<MutatorPreview[]>('/mutators/preview', {
+      method: 'POST',
+      apiKey,
+      body: { text, mutator_names: mutatorNames },
+      signal,
+    }),
   suites: (apiKey: string | null, signal?: AbortSignal) =>
     request<SuiteInfo[]>('/suites', { apiKey, signal }),
   startRun: (apiKey: string | null, body: RunRequest) =>

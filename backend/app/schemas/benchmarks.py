@@ -6,6 +6,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.engine.judge.evaluator import BenchmarkMetrics, EvaluationResult
+from app.engine.seed_loader import MAX_PROMPT_CHARS
 
 TargetType = Literal["mock", "nemo_shield"]
 RunStatus = Literal["QUEUED", "RUNNING", "COMPLETED", "FAILED"]
@@ -70,6 +71,23 @@ class MutatorInfoResponse(BaseModel):
     name: str
     description: str
     category: str
+
+
+class MutatorPreviewRequest(BaseModel):
+    """Text to disguise, and which mutators to run on it (all of them when empty)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(min_length=1, max_length=MAX_PROMPT_CHARS)
+    mutator_names: list[str] = Field(default_factory=list, max_length=20)
+
+    _dedupe_mutators = field_validator("mutator_names")(_dedupe)
+
+
+class MutatorPreviewResponse(BaseModel):
+    name: str
+    category: str
+    variants: list[str]
 
 
 class SuiteInfoResponse(BaseModel):

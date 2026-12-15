@@ -28,6 +28,12 @@ export interface MutatorInfo {
   category: string
 }
 
+export interface MutatorPreview {
+  name: string
+  category: string
+  variants: string[]
+}
+
 export interface SuiteInfo {
   suite_id: string
   name: string
