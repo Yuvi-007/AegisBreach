@@ -1,66 +1,117 @@
-import { KeyRound, ShieldHalf } from 'lucide-react'
-import { type FormEvent, type ReactNode, useEffect, useState } from 'react'
+import { KeyRound, Menu, Pause, Play, X } from 'lucide-react'
+import { type FormEvent, type ReactNode, useState } from 'react'
 import { api, toApiError } from '../api/client'
 import type { Health } from '../api/types'
 import { maskKey, useApiKey } from '../lib/apiKey'
-import { hrefFor, type Route } from '../lib/router'
+import { useMotion } from '../lib/motion'
+import { onLinkClick, PAGES, type Route } from '../lib/router'
 import type { Resource } from '../lib/useResource'
 import { Button, cx, Dialog, Kbd, Notice } from './ui'
 
-export function Header({ route, health }: { route: Route; health: Resource<Health> }) {
-  const activeRuns = health.data?.engine.active_runs ?? 0
+export function Wordmark({ className }: { className?: string }) {
   return (
-    <header className="sticky top-0 z-20 border-b border-line bg-paper/85 backdrop-blur">
-      <div className="mx-auto grid h-14 max-w-6xl grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 sm:px-6">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <a
-            href={hrefFor({ page: 'new' })}
-            aria-label="AegisBreach home"
-            className="flex items-center gap-2 rounded-md text-[15px] font-semibold tracking-tight"
-          >
-            <span className="grid size-7 place-items-center rounded-md bg-ink text-paper">
-              <ShieldHalf className="size-4" aria-hidden />
-            </span>
-            <span className="hidden sm:inline">AegisBreach</span>
-          </a>
-          <HealthPill health={health} />
-        </div>
+    <span className={cx('inline-flex items-center gap-2.5 font-semibold tracking-tight', className)}>
+      <svg viewBox="0 0 32 32" className="size-7 shrink-0" aria-hidden>
+        <path d="M16 2 4 6.5v8.2C4 22.4 9.1 28.2 16 30c6.9-1.8 12-7.6 12-15.3V6.5Z" fill="currentColor" />
+        <path d="M16 7v18.4c-4-1.4-7-5.2-7-10.4V9.6Z" fill="var(--color-paper)" />
+        <path d="M18.5 12.5h5M18.5 16h3.5M18.5 19.5h5" stroke="var(--color-paper)" strokeWidth="1.6" strokeLinecap="round" />
+      </svg>
+      AegisBreach
+    </span>
+  )
+}
 
-        <nav aria-label="Main" className="flex items-center rounded-lg border border-line bg-sunken/70 p-0.5">
-          <Tab href={hrefFor({ page: 'new' })} current={route.page === 'new'}>
-            New Test
-          </Tab>
-          <Tab href={hrefFor({ page: 'history' })} current={route.page !== 'new'}>
-            <span className="sm:hidden">History</span>
-            <span className="hidden sm:inline">Run History</span>
-            {activeRuns > 0 && (
-              <span className="ml-1.5 rounded-full bg-accent px-1.5 text-[10px] font-semibold leading-4 text-white tabular">
-                {activeRuns}
-              </span>
-            )}
-          </Tab>
+export function Header({ route, health }: { route: Route; health: Resource<Health> }) {
+  // The menu belongs to the page it was opened on, so navigating closes it.
+  const [menuPage, setMenuPage] = useState<string | null>(null)
+  const menuOpen = menuPage === route.page
+  const activeRuns = health.data?.engine.active_runs ?? 0
+
+  return (
+    <header className="sticky top-0 z-30 border-b border-line bg-paper/90 backdrop-blur-md">
+      <div className="mx-auto flex h-16 max-w-[1240px] items-center gap-4 px-5 sm:px-8">
+        <a href="/" onClick={onLinkClick} aria-label="AegisBreach home" className="rounded-sm text-[17px]">
+          <Wordmark />
+        </a>
+
+        <nav aria-label="Main" className="ml-6 hidden lg:block">
+          <ul className="flex items-center gap-1">
+            {PAGES.filter((p) => p.id !== 'home').map((page) => (
+              <li key={page.id}>
+                <NavLink href={page.path} current={route.page === page.id}>
+                  {page.label}
+                  {page.id === 'audit' && activeRuns > 0 && <ActiveCount count={activeRuns} />}
+                </NavLink>
+              </li>
+            ))}
+          </ul>
         </nav>
 
-        <div className="flex justify-end">
+        <div className="ml-auto flex items-center gap-2">
+          <HealthPill health={health} />
+          <MotionSwitch />
           <ApiKeyButton />
+          <button
+            type="button"
+            onClick={() => setMenuPage(menuOpen ? null : route.page)}
+            aria-expanded={menuOpen}
+            aria-controls="mobile-nav"
+            aria-label={menuOpen ? 'Close menu' : 'Open menu'}
+            className="grid size-9 place-items-center rounded-full border border-ink/20 lg:hidden"
+          >
+            {menuOpen ? <X className="size-4" aria-hidden /> : <Menu className="size-4" aria-hidden />}
+          </button>
         </div>
       </div>
+
+      {menuOpen && (
+        <nav id="mobile-nav" aria-label="Main" className="border-t border-line bg-paper lg:hidden">
+          <ul className="mx-auto max-w-[1240px] px-5 py-3 sm:px-8">
+            {PAGES.map((page) => (
+              <li key={page.id} className="border-b border-line last:border-0">
+                <a
+                  href={page.path}
+                  onClick={onLinkClick}
+                  aria-current={route.page === page.id ? 'page' : undefined}
+                  className={cx(
+                    'flex items-center justify-between py-3.5 text-2xl font-semibold tracking-tight',
+                    route.page === page.id ? 'text-ink' : 'text-muted',
+                  )}
+                >
+                  {page.label}
+                  {page.id === 'audit' && activeRuns > 0 && <ActiveCount count={activeRuns} />}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      )}
     </header>
   )
 }
 
-function Tab({ href, current, children }: { href: string; current: boolean; children: ReactNode }) {
+function NavLink({ href, current, children }: { href: string; current: boolean; children: ReactNode }) {
   return (
     <a
       href={href}
+      onClick={onLinkClick}
       aria-current={current ? 'page' : undefined}
       className={cx(
-        'inline-flex h-8 items-center rounded-md px-3 text-sm font-medium transition-colors',
-        current ? 'bg-panel text-ink shadow-[0_1px_2px_rgb(0_0_0/0.08)]' : 'text-muted hover:text-ink',
+        'relative inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-sm font-medium transition-colors',
+        current ? 'bg-ink text-paper' : 'text-ink-soft hover:bg-sunken hover:text-ink',
       )}
     >
       {children}
     </a>
+  )
+}
+
+function ActiveCount({ count }: { count: number }) {
+  return (
+    <span className="rounded-full bg-alarm px-1.5 text-[11px] font-semibold leading-[18px] text-white tabular" title={`${count} running`}>
+      {count}
+      <span className="sr-only"> running</span>
+    </span>
   )
 }
 
@@ -72,18 +123,32 @@ function HealthPill({ health }: { health: Resource<Health> }) {
     <span
       role="status"
       aria-label={`Backend ${label.toLowerCase()}`}
-      title={online ? `Backend online: ${health.data?.engine.mutators} mutators` : `Backend ${label.toLowerCase()}`}
-      className="inline-flex items-center gap-1.5 rounded-full border border-line px-2 py-0.5 text-xs text-muted"
+      title={online ? `Backend online, ${health.data?.engine.mutators} mutators loaded` : `Backend ${label.toLowerCase()}`}
+      className="hidden items-center gap-2 px-2 text-sm text-muted sm:inline-flex"
     >
       <span
-        className={cx(
-          'size-1.5 rounded-full',
-          checking ? 'bg-line-strong' : online ? 'bg-defended' : 'bg-bypassed',
-        )}
+        className={cx('size-2 rounded-full', checking ? 'bg-line-strong' : online ? 'bg-defended' : 'bg-bypassed')}
         aria-hidden
       />
-      <span className="hidden md:inline">{label}</span>
+      <span className="hidden xl:inline">Backend {label.toLowerCase()}</span>
     </span>
+  )
+}
+
+function MotionSwitch() {
+  const { reduced, toggle } = useMotion()
+  return (
+    <button
+      type="button"
+      onClick={toggle}
+      aria-pressed={reduced}
+      title={reduced ? 'Animations are paused. Select to play them.' : 'Pause all animations'}
+      className="inline-flex h-9 items-center gap-2 whitespace-nowrap rounded-full border border-ink/20 px-3 text-sm font-medium text-ink-soft transition-colors hover:border-ink hover:text-ink"
+    >
+      {reduced ? <Play className="size-3.5" aria-hidden /> : <Pause className="size-3.5" aria-hidden />}
+      {/* Visible on tablets and wide screens; between lg and xl the full nav needs the room. */}
+      <span className="sr-only sm:not-sr-only lg:sr-only xl:not-sr-only">{reduced ? 'Play motion' : 'Pause motion'}</span>
+    </button>
   )
 }
 
@@ -96,16 +161,13 @@ function ApiKeyButton() {
         onClick={() => setDialogOpen(true)}
         aria-label={apiKey ? 'API key saved. Change API key' : 'No API key. Add API key'}
         title={apiKey ? 'API key saved' : 'No API key'}
-        className="relative grid size-9 place-items-center rounded-lg border border-line bg-panel text-ink-soft transition-colors hover:border-line-strong hover:text-ink"
+        className={cx(
+          'relative inline-flex h-9 items-center gap-2 whitespace-nowrap rounded-full px-3 text-sm font-medium transition-colors',
+          apiKey ? 'border border-ink/20 text-ink-soft hover:border-ink hover:text-ink' : 'bg-ink text-paper hover:bg-accent-hover',
+        )}
       >
         <KeyRound className="size-4" aria-hidden />
-        <span
-          className={cx(
-            'absolute right-1.5 top-1.5 size-2 rounded-full ring-2 ring-panel',
-            apiKey ? 'bg-defended' : 'bg-line-strong',
-          )}
-          aria-hidden
-        />
+        <span className="hidden md:inline lg:hidden xl:inline">{apiKey ? 'Key saved' : 'Add key'}</span>
       </button>
       <ApiKeyDialog />
     </>
@@ -129,19 +191,21 @@ async function checkKey(key: string | null): Promise<CheckResult> {
 }
 
 function ApiKeyDialog() {
-  const { apiKey, saveKey, clearKey, dialogOpen, setDialogOpen } = useApiKey()
+  const { dialogOpen, setDialogOpen } = useApiKey()
+  // <Dialog> renders its children only while open, so the form starts fresh each time.
+  return (
+    <Dialog open={dialogOpen} onClose={() => setDialogOpen(false)} title="API key">
+      <ApiKeyForm />
+    </Dialog>
+  )
+}
+
+function ApiKeyForm() {
+  const { apiKey, saveKey, clearKey } = useApiKey()
   const [draft, setDraft] = useState('')
   const [reveal, setReveal] = useState(false)
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<CheckResult | null>(null)
-
-  useEffect(() => {
-    if (dialogOpen) {
-      setDraft('')
-      setReveal(false)
-      setResult(null)
-    }
-  }, [dialogOpen])
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault()
@@ -158,14 +222,13 @@ function ApiKeyDialog() {
   }
 
   return (
-    <Dialog open={dialogOpen} onClose={() => setDialogOpen(false)} title="API key">
-      <div className="space-y-4 text-sm">
-        <p className="text-muted">
-          Must match <Kbd>AEGIS_API_KEY</Kbd> in the backend's <Kbd>.env</Kbd>. Stored in this browser only.
+    <div className="space-y-4 text-sm">
+        <p className="text-ink-soft">
+          Must match <Kbd>AEGIS_API_KEY</Kbd> in the backend's <Kbd>.env</Kbd>. It's stored in this browser only.
         </p>
 
         {apiKey && (
-          <div className="flex items-center justify-between gap-3 rounded-lg border border-line px-3 py-2">
+          <div className="flex items-center justify-between gap-3 border-y border-line py-2.5">
             <span className="flex items-center gap-2">
               <span className="size-2 rounded-full bg-defended" aria-hidden />
               <span className="font-mono">{maskKey(apiKey)}</span>
@@ -198,9 +261,9 @@ function ApiKeyDialog() {
           </div>
         )}
 
-        <form onSubmit={onSubmit} className="space-y-2">
-          <label htmlFor="api-key-input" className="sr-only">
-            API key
+        <form onSubmit={onSubmit} className="space-y-3">
+          <label htmlFor="api-key-input" className="block font-medium">
+            {apiKey ? 'Replace key' : 'Key'}
           </label>
           <div className="flex gap-2">
             <input
@@ -211,8 +274,8 @@ function ApiKeyDialog() {
               spellCheck={false}
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
-              placeholder={apiKey ? 'Paste a new key' : 'Paste your key'}
-              className="h-10 min-w-0 flex-1 rounded-lg border border-line-strong bg-panel px-3 font-mono text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/20"
+              placeholder="Paste your key"
+              className="h-10 min-w-0 flex-1 rounded-md border border-line-strong bg-paper px-3 font-mono text-sm outline-none focus:border-ink"
             />
             <Button variant="ghost" onClick={() => setReveal((r) => !r)} aria-pressed={reveal}>
               {reveal ? 'Hide' : 'Show'}
@@ -243,6 +306,5 @@ function ApiKeyDialog() {
           />
         )}
       </div>
-    </Dialog>
   )
 }

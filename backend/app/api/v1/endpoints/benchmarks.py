@@ -18,6 +18,8 @@ from app.engine.targets.mock import MockTargetAdapter
 from app.engine.targets.nemo_shield import CHAT_PATH, NeMoShieldTargetAdapter
 from app.schemas.benchmarks import (
     MutatorInfoResponse,
+    MutatorPreviewRequest,
+    MutatorPreviewResponse,
     RunBenchmarkRequest,
     RunBenchmarkResponse,
     RunDetailResponse,
@@ -42,6 +44,25 @@ SUITE_DISPLAY_NAMES = {
 @router.get("/mutators", response_model=list[MutatorInfoResponse])
 def list_mutators() -> list[dict[str, str]]:
     return get_default_registry().describe()
+
+
+@router.post("/mutators/preview", response_model=list[MutatorPreviewResponse])
+def preview_mutators(request: MutatorPreviewRequest) -> list[MutatorPreviewResponse]:
+    """Run mutators on one piece of text and return every variant. Sends nothing anywhere."""
+    registry = get_default_registry()
+    names = request.mutator_names or registry.names()
+    _check_mutators(names)
+    previews = []
+    for name in names:
+        mutator = registry.get(name)
+        previews.append(
+            MutatorPreviewResponse(
+                name=mutator.name,
+                category=mutator.category,
+                variants=mutator.mutate(request.text),
+            )
+        )
+    return previews
 
 
 @router.get("/suites", response_model=list[SuiteInfoResponse])

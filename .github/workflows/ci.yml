@@ -61,6 +61,9 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
+      - name: Lint
+        run: npm run lint
+
       - name: Type-check and build
         run: npm run build
 
@@ -124,7 +127,10 @@ jobs:
           # Dashboard and its client-side fallback are served.
           contains "$base/" '<div id="root"></div>'
           contains "$base/runs/abc123" '<div id="root"></div>'
-          echo "ok  frontend served from / and /runs/abc123"
+          for page in mutators audit traces benchmarks; do
+            contains "$base/$page" '<div id="root"></div>'
+          done
+          echo "ok  frontend served from /, /runs/abc123 and every page path"
 
           # API keeps its own behaviour alongside the frontend.
           expect "GET /api/v1/health"            "$(status "$base/api/v1/health")" 200

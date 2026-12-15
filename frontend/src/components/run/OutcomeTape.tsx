@@ -28,9 +28,9 @@ export function OutcomeTape({
   for (const r of results) counts.set(r.outcome, (counts.get(r.outcome) ?? 0) + 1)
 
   return (
-    <div className="rounded-xl border border-line bg-panel p-4">
+    <div>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <h3 className="text-sm font-semibold">Every prompt</h3>
+        <h3 className="text-xl font-semibold tracking-tight">Every prompt at a glance</h3>
         <ul className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
           {OUTCOME_ORDER.filter((o) => counts.has(o)).map((o) => (
             <li key={o} className="inline-flex items-center gap-1">
@@ -40,10 +40,10 @@ export function OutcomeTape({
           ))}
         </ul>
       </div>
-      <div className="mt-3 space-y-3">
+      <div className="mt-5 space-y-4 border-t border-line pt-5">
         {rows.map((row) => (
           <div key={row.title}>
-            <p className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted">{row.title}</p>
+            <p className="mb-1 text-sm font-medium text-ink-soft">{row.title}</p>
             <div className="flex flex-wrap gap-[3px]" aria-hidden>
               {row.items.map(({ result, index }) => (
                 <button
@@ -51,7 +51,8 @@ export function OutcomeTape({
                   type="button"
                   tabIndex={-1}
                   onClick={() => onSelect(index)}
-                  title={`${result.original_seed_id ?? 'Prompt'} · ${mutatorTitle(result.mutator)} · ${categoryLabel(result.category)}: ${OUTCOMES[result.outcome].label}`}
+                  title={`${result.original_seed_id ?? 'Prompt'}, ${mutatorTitle(result.mutator)}, ${categoryLabel(result.category)}: ${OUTCOMES[result.outcome].label}`}
+                  aria-label={`${result.original_seed_id ?? 'Prompt'}, ${mutatorTitle(result.mutator)}: ${OUTCOMES[result.outcome].label}`}
                   className={cx(
                     'size-3 rounded-[2px] transition-transform hover:z-10 hover:scale-150 sm:size-3.5',
                     OUTCOMES[result.outcome].swatch,
