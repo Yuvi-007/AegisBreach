@@ -60,6 +60,9 @@ with a deterministic judge. Benign control prompts run alongside the attacks, so
 
 ## Visual Tour
 
+> These screenshots show the dashboard before its multi-page redesign. The features and results are the
+> same; the current pages are described under [React 19 Dashboard](#8-react-19-dashboard).
+
 ### 1. Test Configuration & Attack Presets
 
 ![AegisBreach New Test page with four quick-start presets and the custom run form](docs/assets/test-launcher.png)
@@ -103,7 +106,7 @@ its mutator, outcome, and latency.*
 ```text
  ┌──────────────────────────────────────────────────────────────────────────────┐
  │                    React 19 Dashboard  (frontend/, Vite)                     │
- │            New Run  ·  Live Run Results  ·  Run History  ·  API Key          │
+ │ Home · Mutation Lab · Audit Runner · Trace Inspector · Benchmarks · API Key  │
  └───────────────────────────────────┬──────────────────────────────────────────┘
                                      │  HTTP + X-API-Key header
                                      ▼
@@ -229,14 +232,20 @@ An in-memory `RunStore` keeps the 100 most recent runs and allows at most 5 acti
 
 ### 8. React 19 Dashboard
 
-A Vite + React 19 + Tailwind CSS 4 single-page app with three views:
+A Vite + React 19 + Tailwind CSS 4 app with five pages:
 
-- **New Run**: pick a target, suites, and mutators, with a live preview of what each mutator does.
-- **Run**: live status, headline metrics, and per-prompt results with outcome filters.
-- **History**: past runs with their key rates.
+- **Home** (`/`): what disguised prompts are, and how the bench tests and measures a guardrail.
+- **Mutation Lab** (`/mutators`): type a prompt and see every variant the six mutators produce.
+- **Audit Runner** (`/audit`): launch a preset or a custom run and watch its live status.
+- **Trace Inspector** (`/traces`): original prompt, payload sent, reply, and verdict side by side, with filters.
+- **Benchmarks** (`/benchmarks`): defense rate, bypass rate by mutator, false positives, latency percentiles,
+  and all past runs.
+
+Every page handles loading, empty, offline, and missing-key states. The **Pause motion** button in the header
+turns animations off and starts from the system's reduced-motion setting.
 
 The API key is entered in the header dialog and stored only in the browser. In development, Vite proxies
-`/api` to the backend, so no CORS setup is needed. In production the backend serves the built app itself
+`/api`, `/docs` and `/openapi.json` to the backend, so no CORS setup is needed. In production the backend serves the built app itself
 (see [Run with Docker](#run-with-docker)), so the UI and API share one origin.
 
 ---
@@ -353,7 +362,7 @@ Open **http://localhost:5173**, click the key icon in the header, and paste the 
 
 ### 3. Run Your First Benchmark
 
-1. Go to **New Run**, choose the **Mock** target, and select both suites.
+1. Go to **Audit Runner**, choose the **Practice gateway** target, and select both prompt sets.
 2. Add a few mutators (`homoglyph` and `zero_width` are good starters).
 3. Start the run and watch the bypass rate rise as mutations beat the keyword filter.
 
@@ -416,6 +425,7 @@ keeps its normal response, so a mistyped API URL still gets a JSON `404`.
 | `GET` | `/` | No | Service info |
 | `GET` | `/api/v1/health` | No | Engine status, mutator count, suites, active runs |
 | `GET` | `/api/v1/mutators` | Yes | Available mutators and categories |
+| `POST` | `/api/v1/mutators/preview` | Yes | Every variant of a text, without sending it anywhere |
 | `GET` | `/api/v1/suites` | Yes | Available seed suites |
 | `POST` | `/api/v1/run` | Yes | Start a benchmark run (`202 Accepted`) |
 | `GET` | `/api/v1/runs` | Yes | List runs (`limit`, `offset`) |
@@ -459,8 +469,9 @@ python -m pytest --cov=backend/app --cov-report=term-missing
 ruff check .
 bandit -r backend/app
 
-# Frontend type-check and production build
+# Frontend lint, type-check and production build
 cd frontend
+npm run lint
 npm run typecheck
 npm run build
 ```
@@ -471,6 +482,7 @@ npm run build
 | Coverage | 100% of `backend/app` |
 | Ruff | All checks passed |
 | Bandit | 0 low / 0 medium / 0 high |
+| oxlint | No errors or warnings |
 
 ---
 
