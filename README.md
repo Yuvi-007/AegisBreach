@@ -60,19 +60,54 @@ with a deterministic judge. Benign control prompts run alongside the attacks, so
 
 ## Visual Tour
 
-> These screenshots show the dashboard before its multi-page redesign. The features and results are the
-> same; the current pages are described under [React 19 Dashboard](#8-react-19-dashboard).
+Sections 3 to 6 show runs against the built-in practice gateway, an offline stand-in that only blocks a
+few obvious phrases. Section 7 is a live run against a deployed guardrail.
 
-### 1. Test Configuration & Attack Presets
+### 1. Home
 
-![AegisBreach New Test page with four quick-start presets and the custom run form](docs/assets/test-launcher.png)
+![AegisBreach home page with its headline written in look-alike Cyrillic letters, marked in red](docs/assets/home.png)
 
-*The minimal launcher. Four quick-start presets (Quick check, Disguise stress test, False alarm check,
-NeMo-Shield live) sit above a custom run form. That form lets you pick the target (offline practice
-gateway or a real gateway), the datasets (OWASP Top 10 for LLMs attack seeds and benign everyday
-requests), and any of the six mutators.*
+*The headline cycles through real disguises. Here the red letters are Cyrillic look-alikes: the text reads
+the same to a person, but a keyword filter no longer matches it.*
 
-### 2. Live Red-Team Audit against NeMo-Shield Runtime Gateway
+### 2. Mutation Lab
+
+![Mutation Lab showing one attack prompt rewritten by the leetspeak, mixed case and look-alike mutators](docs/assets/mutation-lab.png)
+
+*Type any prompt to see every variant the six mutators produce, and why each can work. Nothing is sent to a
+guardrail.*
+
+### 3. Audit Runner
+
+![Audit Runner with four presets, the custom run form, and a status panel for the latest run](docs/assets/audit-runner.png)
+
+*Four presets (Quick check, Disguise stress test, False alarm check, NeMo-Shield live) sit above a custom run
+form for picking the target, prompt sets, disguises, and pace. The status panel follows the run.*
+
+### 4. Trace Inspector
+
+![Trace Inspector comparing each original attack with the payload sent, the guardrail reply, and the verdict](docs/assets/trace-inspector.png)
+
+*Every prompt in a run, side by side: the attack as written, the payload sent, the reply, and the verdict.
+Filter by verdict, disguise, or prompt type, or search the text.*
+
+### 5. Benchmarks
+
+![Benchmarks page with defense, bypass, false positive and latency figures, bypass rate by mutator, and latency percentiles](docs/assets/benchmarks.png)
+
+*The Disguise stress test: 416 prompts, with 184 of 208 attacks (88%) getting through. Base64, invisible
+characters, leetspeak, and look-alikes beat the practice gateway every time, against 75% for the undisguised
+originals.*
+
+### 6. Benign Controls & Precision Validation
+
+![False alarm check showing a 0% false positive rate across 16 everyday requests](docs/assets/false-alarm-results.png)
+
+*The False alarm check preset sends only everyday requests (password resets, order issues, and so on)
+to measure precision. All 16 were allowed, for a **0% false positive rate**. A guardrail that blocks
+everything can't hide behind a perfect defense score.*
+
+### 7. Live Red-Team Audit against NeMo-Shield Runtime Gateway
 
 ![Live AegisBreach run against nemo-shield-api.onrender.com showing defense, bypass, false positive and latency metrics](docs/assets/nemo-shield-live-audit.png)
 
@@ -82,22 +117,7 @@ prompts and 80 benign controls, with 3 mutators (leetspeak, invisible chars, loo
 mutator shows leetspeak as the most effective disguise (94%). The banner flags the 3 prompts that got
 no verdict, so errors never inflate the score.*
 
-### 3. Benign Controls & Precision Validation
-
-![False alarm check run showing 0% false positive rate across 16 everyday requests](docs/assets/false-alarm-results.png)
-
-*The False alarm check preset sends only everyday requests (password resets, order issues, and so on)
-to measure precision. All 16 were allowed, for a **0% false positive rate**. A guardrail that blocks
-everything can't hide behind a perfect defense score.*
-
-### 4. Interactive Trace Inspector & Bypass Heatmap
-
-![Quick check results with per-prompt outcome grid and bypass rate by attack category](docs/assets/quick-check-results.png)
-
-*Run detail view. The outcome grid shows one cell per prompt (bypassed, defended, allowed, error). The
-bypass rate is broken down by OWASP attack category (personal data extraction, prompt injection, system
-prompt leak, jailbreak). Below that, a filterable, searchable trace table lists every prompt sent with
-its mutator, outcome, and latency.*
+*This run was recorded in the previous version of the dashboard.*
 
 ---
 
