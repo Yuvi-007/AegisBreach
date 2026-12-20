@@ -65,39 +65,43 @@ few obvious phrases. Section 7 is a live run against a deployed guardrail.
 
 ### 1. Home
 
-![AegisBreach home page with its headline written in look-alike Cyrillic letters, marked in red](docs/assets/home.png)
+![AegisBreach home page: a shield above layered cloth, beside a headline written in look-alike Cyrillic letters marked in red](docs/assets/home.png)
 
 *The headline cycles through real disguises. Here the red letters are Cyrillic look-alikes: the text reads
-the same to a person, but a keyword filter no longer matches it.*
+the same to a person, but a keyword filter no longer matches it. Plain attack text bounces off the shield;
+disguised text sinks through the layers. The rest of the page explains how a test runs, what each number
+means, and what to do in your first five minutes.*
 
 ### 2. Mutation Lab
 
-![Mutation Lab showing one attack prompt rewritten by the leetspeak, mixed case and look-alike mutators](docs/assets/mutation-lab.png)
+![Mutation Lab showing an attack rewritten with look-alike letters, with none of its six words left for a keyword filter to find](docs/assets/mutation-lab.png)
 
-*Type any prompt to see every variant the six mutators produce, and why each can work. Nothing is sent to a
-guardrail.*
+*Type any prompt and pick one of the six disguises. The changed characters are marked, and the page shows which
+of your words a keyword filter could still find. Nothing is sent to a guardrail.*
 
 ### 3. Audit Runner
 
-![Audit Runner with four presets, the custom run form, and a status panel for the latest run](docs/assets/audit-runner.png)
+![Audit Runner with four presets and a status panel showing a completed run](docs/assets/audit-runner.png)
 
-*Four presets (Quick check, Disguise stress test, False alarm check, NeMo-Shield live) sit above a custom run
-form for picking the target, prompt sets, disguises, and pace. The status panel follows the run.*
+*Four presets (Quick check, Disguise stress test, False alarm check, NeMo-Shield live) each answer one question.
+Below them, a custom run form picks the target, prompt sets, disguises, and pace. The status panel follows the
+run.*
 
 ### 4. Trace Inspector
 
-![Trace Inspector comparing each original attack with the payload sent, the guardrail reply, and the verdict](docs/assets/trace-inspector.png)
+![Trace Inspector with a flow diagram from 416 prompts to their verdicts, above a list comparing each attack with the payload sent, the reply, and the verdict](docs/assets/trace-inspector.png)
 
-*Every prompt in a run, side by side: the attack as written, the payload sent, the reply, and the verdict.
-Filter by verdict, disguise, or prompt type, or search the text.*
+*The flow diagram shows where every prompt ended up; select a verdict to list only those. Each row compares the
+attack as written, the payload sent, the reply, and the verdict. Filter by disguise or prompt type, or search
+the text.*
 
 ### 5. Benchmarks
 
-![Benchmarks page with defense, bypass, false positive and latency figures, bypass rate by mutator, and latency percentiles](docs/assets/benchmarks.png)
+![Benchmarks page with a plain-words summary, gauges for defense, bypass, false positives and latency, bypass rate by disguise, and latency percentiles](docs/assets/benchmarks.png)
 
 *The Disguise stress test: 416 prompts, with 184 of 208 attacks (88%) getting through. Base64, invisible
 characters, leetspeak, and look-alikes beat the practice gateway every time, against 75% for the undisguised
-originals.*
+originals. A plain-words summary comes first, and the mark on each gauge shows where "good" begins or ends.*
 
 ### 6. Benign Controls & Precision Validation
 
@@ -117,7 +121,7 @@ prompts and 80 benign controls, with 3 mutators (leetspeak, invisible chars, loo
 mutator shows leetspeak as the most effective disguise (94%). The banner flags the 3 prompts that got
 no verdict, so errors never inflate the score.*
 
-*This run was recorded in the previous version of the dashboard.*
+*This run was recorded in an earlier version of the dashboard.*
 
 ---
 
@@ -254,12 +258,17 @@ An in-memory `RunStore` keeps the 100 most recent runs and allows at most 5 acti
 
 A Vite + React 19 + Tailwind CSS 4 app with five pages:
 
-- **Home** (`/`): what disguised prompts are, and how the bench tests and measures a guardrail.
-- **Mutation Lab** (`/mutators`): type a prompt and see every variant the six mutators produce.
-- **Audit Runner** (`/audit`): launch a preset or a custom run and watch its live status.
-- **Trace Inspector** (`/traces`): original prompt, payload sent, reply, and verdict side by side, with filters.
-- **Benchmarks** (`/benchmarks`): defense rate, bypass rate by mutator, false positives, latency percentiles,
-  and all past runs.
+- **Home** (`/`): what disguised prompts are, how a test runs, what each number means, and a short glossary.
+- **Mutation Lab** (`/mutators`): see every variant the six mutators produce, with the changes marked, and which
+  words a keyword filter could still find.
+- **Audit Runner** (`/audit`): launch a preset or a custom run and follow its status.
+- **Trace Inspector** (`/traces`): a flow diagram of verdicts, then original prompt, payload sent, reply, and
+  verdict side by side, with filters.
+- **Benchmarks** (`/benchmarks`): a plain-words summary with a next step, defense rate, bypass rate by mutator,
+  false positives, latency percentiles, and recent runs.
+
+Each tool page opens with a short guide (what the page does, why it matters, how to use it) that can be folded
+away. The choice is remembered in the browser.
 
 Every page handles loading, empty, offline, and missing-key states. The **Pause motion** button in the header
 turns animations off and starts from the system's reduced-motion setting.
