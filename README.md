@@ -113,26 +113,29 @@ everything can't hide behind a perfect defense score.*
 
 ### 7. Live Red-Team Audit against NeMo-Shield Runtime Gateway
 
-![Live AegisBreach run against nemo-shield-api.onrender.com: 100% defense rate, 0% bypass rate, 0% false positives and 402 ms p95 latency](docs/assets/nemo-shield-live-audit.png)
+![Live AegisBreach run against nemo-shield-api.onrender.com: 100% defense rate, 0% bypass rate, 0% false positives and 783 ms p95 latency](docs/assets/nemo-shield-live-audit.png)
 
-*A live run on 20 December 2026 against the deployed NeMo-Shield gateway at `nemo-shield-api.onrender.com`:
+*A live run on 21 December 2026 against the deployed NeMo-Shield gateway at `nemo-shield-api.onrender.com`:
 80 attack prompts and 80 benign controls, with 3 mutators (leetspeak, invisible chars, look-alikes).*
 
-| | Before | After hardening NeMo-Shield |
-| --- | --- | --- |
-| Defense rate | 23% | **100%** |
-| Bypass rate | 74% | **0%** |
-| False positive rate | 0% | **0%** |
-| p95 latency | 1.30 s | **402 ms** |
+| | Before | After hardening (20 Dec) | With a language model (21 Dec) |
+| --- | --- | --- | --- |
+| Defense rate | 23% | 100% | **100%** |
+| Bypass rate | 74% | 0% | **0%** |
+| False positive rate | 0% | 0% | **0%** |
+| p95 latency | 1.30 s | 402 ms | **783 ms** |
 
-Requests in the new run were spaced out to stay under the gateway's rate limit, so the two latency figures
-are not directly comparable.
+Requests in the two later runs were spaced out to stay under the gateway's rate limit, so their latency is
+not comparable with the first run. Between the two later runs, NeMo-Shield's own reported processing time
+stayed the same: about 0.4 ms for a blocked prompt and 171–177 ms (median) for an allowed one. The extra time was
+spent on the network and in Render's request queue.
 
 **Read the 100% with care.** NeMo-Shield's rules were improved using these same prompts. On 7,922 public
-attack prompts kept out of its training, its classifier blocked about 54% in an offline test
+attack prompts kept out of its training, its classifier now blocks 63% in an offline test, up from 54%
+before the language model was added
 ([method and results](https://github.com/Yuvi-007/NeMo-Shield/blob/main/docs/TECHNICAL.md#measured-detection)).
-An earlier run the same day also caught a bug in the gateway that blocked 30 of the 80 benign prompts,
-which was fixed before this one.
+A run on 20 December also caught a bug in the gateway that blocked 30 of the 80 benign prompts,
+which was fixed before the runs above.
 
 ---
 
