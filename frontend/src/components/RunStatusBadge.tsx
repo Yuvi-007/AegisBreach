@@ -5,15 +5,15 @@ import { cx } from './ui'
 const STATUS = {
   QUEUED: { label: 'Queued', icon: Clock, className: 'bg-sunken text-ink-soft', spin: false },
   RUNNING: { label: 'Running', icon: Loader2, className: 'bg-accent-soft text-accent', spin: true },
-  COMPLETED: { label: 'Completed', icon: CheckCircle2, className: 'bg-defended-soft text-defended', spin: false },
-  FAILED: { label: 'Failed', icon: XCircle, className: 'bg-bypassed-soft text-bypassed', spin: false },
+  COMPLETED: { label: 'Completed', icon: CheckCircle2, className: 'bg-defended-soft text-defended-ink', spin: false },
+  FAILED: { label: 'Failed', icon: XCircle, className: 'bg-bypassed-soft text-bypassed-ink', spin: false },
 } satisfies Record<RunStatus, unknown>
 
 export function RunStatusBadge({ status, className }: { status: RunStatus; className?: string }) {
   const { label, icon: Icon, className: tone, spin } = STATUS[status]
   return (
     <span
-      className={cx('inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold', tone, className)}
+      className={cx('inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium', tone, className)}
     >
       <Icon className={cx('size-3.5', spin && 'animate-spin')} aria-hidden />
       {label}

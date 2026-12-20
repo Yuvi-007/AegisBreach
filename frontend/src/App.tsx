@@ -1,8 +1,9 @@
 import { RefreshCw, ServerOff } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { api } from './api/client'
+import { ClayFilters } from './components/art/Clay'
 import { Header } from './components/Header'
-import { BACKEND_COMMAND, SiteFooter } from './components/layout'
+import { BACKEND_COMMAND, SiteFooter, Slab } from './components/layout'
 import { Button, Kbd, LinkButton } from './components/ui'
 import { ApiKeyProvider } from './lib/apiKey'
 import { MotionProvider } from './lib/motion'
@@ -43,16 +44,16 @@ function Shell() {
     <div className="flex min-h-screen flex-col">
       <a
         href="#main"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-full focus:bg-ink focus:px-4 focus:py-2 focus:text-paper"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-full focus:bg-butter focus:px-4 focus:py-2 focus:text-night"
       >
         Skip to content
       </a>
-      <Header route={route} health={health} />
+      <ClayFilters />
 
       {offline && (
-        <div role="alert" className="border-b border-bypassed/30 bg-bypassed-soft">
+        <div role="alert" className="on-butter mx-2 mt-2 rounded-2xl">
           <div className="mx-auto flex max-w-[1240px] flex-wrap items-center gap-x-3 gap-y-2 px-5 py-2.5 text-sm sm:px-8">
-            <ServerOff className="size-4 shrink-0 text-bypassed" aria-hidden />
+            <ServerOff className="size-4 shrink-0 text-bypassed-ink" aria-hidden />
             <span className="font-medium">The backend is offline.</span>
             <span className="text-ink-soft">
               Pages that need it will wait. Start it with <Kbd>{BACKEND_COMMAND}</Kbd>
@@ -63,8 +64,9 @@ function Shell() {
           </div>
         </div>
       )}
+      <Header route={route} health={health} />
 
-      <main id="main" ref={mainRef} tabIndex={-1} className="flex-1 outline-none">
+      <main id="main" ref={mainRef} tabIndex={-1} className="flex flex-1 flex-col gap-2 px-2 pb-2 outline-none">
         <Page route={route} />
       </main>
       <SiteFooter />
@@ -91,7 +93,7 @@ function Page({ route }: { route: Route }) {
 
 function NotFound() {
   return (
-    <div className="mx-auto max-w-[1240px] px-5 py-24 sm:px-8">
+    <Slab joined>
       <h1 className="text-title font-semibold">There's no page here</h1>
       <p className="mt-4 max-w-xl text-lg text-ink-soft">The address may be mistyped, or the page has moved.</p>
       <div className="mt-8 flex flex-wrap gap-3">
@@ -100,6 +102,6 @@ function NotFound() {
         </LinkButton>
         <LinkButton href="/audit">Open the Audit Runner</LinkButton>
       </div>
-    </div>
+    </Slab>
   )
 }

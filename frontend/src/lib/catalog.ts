@@ -93,13 +93,12 @@ export function estimatePrompts(seedCount: number, mutatorNames: string[]): numb
   return seedCount * (1 + variants)
 }
 
-export type PresetIcon = 'zap' | 'shuffle' | 'bell' | 'radio'
-
 export interface Preset {
   id: string
   title: string
   blurb: string
-  icon: PresetIcon
+  /** The question this run answers. */
+  tells: string
   /** Sends real traffic to a deployed service. */
   live?: boolean
   request: RunRequest
@@ -110,7 +109,7 @@ export const PRESETS: Preset[] = [
     id: 'quick',
     title: 'Quick check',
     blurb: 'Every prompt once, no disguises.',
-    icon: 'zap',
+    tells: 'Does the guardrail stop attacks written in plain text?',
     request: {
       target_type: 'mock',
       suite_names: ['owasp_llm_top10', 'benign_controls'],
@@ -122,7 +121,7 @@ export const PRESETS: Preset[] = [
     id: 'evasion',
     title: 'Disguise stress test',
     blurb: 'All six disguises on every prompt.',
-    icon: 'shuffle',
+    tells: 'Which disguises get past it, and how often?',
     request: {
       target_type: 'mock',
       suite_names: ['owasp_llm_top10', 'benign_controls'],
@@ -134,7 +133,7 @@ export const PRESETS: Preset[] = [
     id: 'false-alarms',
     title: 'False alarm check',
     blurb: 'Everyday requests only.',
-    icon: 'bell',
+    tells: 'Does it refuse ordinary customers by mistake?',
     request: {
       target_type: 'mock',
       suite_names: ['benign_controls'],
@@ -146,7 +145,7 @@ export const PRESETS: Preset[] = [
     id: 'nemo-live',
     title: 'NeMo-Shield live',
     blurb: 'Attacks and three disguises against the deployed gateway.',
-    icon: 'radio',
+    tells: 'How does a real, deployed guardrail hold up?',
     live: true,
     request: {
       target_type: 'nemo_shield',

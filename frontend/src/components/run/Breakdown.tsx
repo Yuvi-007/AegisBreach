@@ -44,9 +44,9 @@ export function BypassBreakdown({ results, hasMutators }: { results: EvaluationR
   return (
     <div>
       <div className="flex items-center justify-between gap-3">
-        <h3 className="text-xl font-semibold tracking-tight">Bypass rate by</h3>
+        <h3 className="text-xl font-medium tracking-tight">Bypass rate by</h3>
         {hasMutators ? (
-          <div role="group" aria-label="Group by" className="inline-flex rounded-md border border-line bg-sunken/70 p-0.5 text-xs">
+          <div role="group" aria-label="Group by" className="inline-flex rounded-full border border-line-strong p-1 text-sm">
             {(['mutator', 'category'] as const).map((option) => (
               <button
                 key={option}
@@ -54,11 +54,11 @@ export function BypassBreakdown({ results, hasMutators }: { results: EvaluationR
                 aria-pressed={groupBy === option}
                 onClick={() => setGroupBy(option)}
                 className={cx(
-                  'h-6 rounded px-2 font-medium',
-                  groupBy === option ? 'bg-panel text-ink shadow-[0_1px_2px_rgb(0_0_0/0.08)]' : 'text-muted hover:text-ink',
+                  'h-8 rounded-full px-3',
+                  groupBy === option ? 'bg-lilac text-night' : 'text-ink-soft hover:text-ink',
                 )}
               >
-                {option === 'mutator' ? 'Mutator' : 'Attack type'}
+                {option === 'mutator' ? 'Disguise' : 'Attack type'}
               </button>
             ))}
           </div>
@@ -82,7 +82,7 @@ export function BypassBreakdown({ results, hasMutators }: { results: EvaluationR
               </div>
               <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-sunken">
                 <div
-                  className={cx('h-full rounded-full', LEVEL_STYLE[levelFor(rate, SCALES.bypass)].bar)}
+                  className={cx('grow-x h-full rounded-full', LEVEL_STYLE[levelFor(rate, SCALES.bypass)].bar)}
                   style={{ width: `${Math.max(rate, 0.01) * 100}%` }}
                 />
               </div>

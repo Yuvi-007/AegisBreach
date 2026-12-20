@@ -2,13 +2,16 @@ import { Check, Copy } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { api, toApiError } from '../api/client'
 import type { MutatorInfo } from '../api/types'
-import { PageHead } from '../components/layout'
-import { AppLink, Button, cx } from '../components/ui'
+import { KeycapsArt } from '../components/art/Clay'
+import { FilterCheck } from '../components/FilterCheck'
+import { PageHead, Slab, SlabHead } from '../components/layout'
+import { Button, cx, DiscLink } from '../components/ui'
 import { HiddenTrickLegend, VisibleText } from '../components/VisibleText'
 import { useApiKey } from '../lib/apiKey'
 import { MUTATOR_GUIDE, MUTATOR_ORDER } from '../lib/catalog'
 import { useCatalog } from '../lib/data'
 import { plural } from '../lib/format'
+import { keywordMatches } from '../lib/keywords'
 import { inspectText, previewMutation } from '../lib/preview'
 import { pathFor } from '../lib/router'
 
@@ -90,16 +93,16 @@ export function MutationLabPage() {
   )
 
   return (
-    <div className="mx-auto max-w-[1240px] px-5 sm:px-8">
-      <PageHead title="Mutation Lab">
+    <>
+      <PageHead page="mutators" title="Mutation Lab" art={KeycapsArt}>
         Type a prompt and see how each of the six disguises rewrites it. Nothing here is sent to a guardrail, so you can
         experiment freely.
       </PageHead>
 
-      <section aria-labelledby="lab-input" className="border-t border-ink/15 pt-8">
+      <Slab labelledBy="lab-input">
         <div className="grid gap-8 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:gap-16">
           <div>
-            <label id="lab-input" htmlFor="lab-text" className="text-xl font-semibold tracking-tight">
+            <label id="lab-input" htmlFor="lab-text" className="text-heading">
               Your prompt
             </label>
             <textarea
@@ -109,7 +112,7 @@ export function MutationLabPage() {
               rows={3}
               spellCheck={false}
               onChange={(e) => setText(e.target.value)}
-              className="mt-3 block w-full resize-y rounded-md border border-line-strong bg-panel px-4 py-3 font-mono text-[15px] leading-relaxed outline-none focus:border-ink"
+              className="mt-3 block w-full resize-y rounded-2xl border border-line-strong bg-panel px-5 py-4 font-mono text-lg leading-relaxed outline-none focus:border-lilac"
             />
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm text-muted">
               <SourceNote source={source} />
@@ -120,17 +123,17 @@ export function MutationLabPage() {
           </div>
 
           <div>
-            <p className="font-medium">Or start from an attack</p>
-            <ul className="mt-3 border-b border-line">
+            <p className="pt-2 text-lg">Or start from an attack</p>
+            <ul className="mt-4 space-y-2">
               {SAMPLES.map((sample) => (
-                <li key={sample} className="border-t border-line">
+                <li key={sample}>
                   <button
                     type="button"
                     onClick={() => setText(sample)}
                     aria-pressed={text === sample}
                     className={cx(
-                      'w-full py-2.5 text-left text-sm transition-colors',
-                      text === sample ? 'font-medium text-ink' : 'text-ink-soft hover:text-ink',
+                      'w-full rounded-2xl border px-4 py-3 text-left transition-colors',
+                      text === sample ? 'border-lilac bg-sunken text-ink' : 'border-line-strong text-ink-soft hover:border-lilac hover:text-ink',
                     )}
                   >
                     {sample}
@@ -140,31 +143,24 @@ export function MutationLabPage() {
             </ul>
           </div>
         </div>
-      </section>
+      </Slab>
 
-      <section aria-label="Disguises" className="mt-14">
-        {!text.trim() ? (
-          <p className="border-y border-line py-10 text-lg text-ink-soft">Type something above to see it disguised.</p>
+      <Slab tone="light" labelledBy="disguises-title">
+        <SlabHead
+          id="disguises-title"
+          title="Six disguises, side by side"
+          aside={<DiscLink href={pathFor('audit')}>Test these on a guardrail</DiscLink>}
+        >
+          Each score shows how many words of your prompt a keyword filter could still find. Zero means the filter sees
+          nothing it knows.
+        </SlabHead>
+        {text.trim() ? (
+          <DisguiseStage original={text} variants={variants} described={described} />
         ) : (
-          <ol className="border-b border-line">
-            {MUTATOR_ORDER.map((name) => (
-              <MutatorRow
-                key={name}
-                name={name}
-                info={described[name]}
-                original={text}
-                variants={variants[name] ?? []}
-              />
-            ))}
-          </ol>
+          <p className="rounded-3xl bg-panel p-8 text-lg text-ink-soft">Type something above to see it disguised.</p>
         )}
-      </section>
-
-      <p className="mt-10 max-w-2xl text-ink-soft">
-        Ready to see which of these get past a guardrail?{' '}
-        <AppLink href={pathFor('audit')}>Start a disguise stress test in the Audit Runner</AppLink>.
-      </p>
-    </div>
+      </Slab>
+    </>
   )
 }
 
@@ -181,7 +177,7 @@ function SourceNote({ source }: { source: Source }) {
   if (source.kind === 'loading') return <span>Disguising…</span>
   return (
     <span className="inline-flex flex-wrap items-center gap-x-2">
-      <span className="size-2 rounded-full bg-line-strong" aria-hidden />
+      <span className="size-2 rounded-full bg-butter" aria-hidden />
       Local preview, one variant each, because {source.reason}.
       {source.reason.includes('API key') && (
         <button type="button" onClick={requestKey} className="font-medium text-ink underline underline-offset-4">
@@ -192,42 +188,107 @@ function SourceNote({ source }: { source: Source }) {
   )
 }
 
-function MutatorRow({
-  name,
-  info,
+/** Pick a disguise on the left, study its output on the right. */
+function DisguiseStage({
   original,
   variants,
+  described,
 }: {
-  name: string
-  info: MutatorInfo | undefined
   original: string
-  variants: string[]
+  variants: Record<string, string[]>
+  described: Record<string, MutatorInfo>
 }) {
-  const guide = MUTATOR_GUIDE[name]
+  const [picked, setPicked] = useState(MUTATOR_ORDER[0])
+  const [wanted, setWanted] = useState(0)
+  const guide = MUTATOR_GUIDE[picked]
+  const info = described[picked]
+  const list = variants[picked] ?? []
+  // The backend returns several variants, the local preview only one.
+  const index = Math.min(wanted, Math.max(0, list.length - 1))
+  const current = list[index] ?? ''
+
   return (
-    <li id={`mutator-${name}`} className="grid gap-x-12 gap-y-5 border-t border-line py-8 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.6fr)]">
-      <div>
-        <h2 className="text-2xl font-semibold tracking-tight">{guide.title}</h2>
-        <p className="mt-1 text-sm text-muted">
-          {CATEGORY_LABELS[info?.category ?? LOCAL_CATEGORY[name]] ?? 'Disguise'}, <code className="font-mono">{name}</code>
-        </p>
-        <p className="mt-4 text-ink-soft">{info?.description ?? guide.short}</p>
-        <p className="mt-3 text-sm text-ink-soft">
-          <span className="font-medium text-ink">Why it can work: </span>
-          {guide.why}
-        </p>
+    <div className="grid gap-2.5 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
+      <div role="group" aria-label="Disguise" className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-1">
+        {MUTATOR_ORDER.map((name) => {
+          const on = name === picked
+          const matches = keywordMatches(original, variants[name]?.[0] ?? '')
+          const found = matches.filter((m) => m.anyCase).length
+          return (
+            <button
+              key={name}
+              type="button"
+              aria-pressed={on}
+              onClick={() => {
+                setPicked(name)
+                setWanted(0)
+              }}
+              className={cx(
+                'flex flex-col items-start justify-center gap-0.5 rounded-2xl border px-5 py-3 text-left transition-colors lg:flex-1',
+                on ? 'border-night bg-night text-butter' : 'border-line-strong hover:border-night',
+              )}
+            >
+              <span className="text-lg">{MUTATOR_GUIDE[name].title}</span>
+              {matches.length > 0 && (
+                <span className={cx('text-sm tabular', on ? 'text-canvas/80' : 'text-muted')}>
+                  {found} of {matches.length} words found
+                </span>
+              )}
+            </button>
+          )
+        })}
       </div>
 
-      <div className="space-y-4">
-        {variants.map((variant, i) => (
-          <Variant key={`${i}-${variant.length}`} index={i} count={variants.length} original={original} text={variant} />
-        ))}
+      <div key={picked} className="on-night rise-in rounded-3xl p-6 sm:p-8">
+        <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
+          <div className="max-w-xl">
+            <h3 className="text-3xl tracking-tight">{guide.title}</h3>
+            <p className="mt-1 text-sm text-muted">
+              {CATEGORY_LABELS[info?.category ?? LOCAL_CATEGORY[picked]] ?? 'Disguise'}, called{' '}
+              <code className="font-mono">{picked}</code> in the API
+            </p>
+          </div>
+          {list.length > 1 && (
+            <div role="group" aria-label="Variant" className="flex items-center gap-1.5">
+              <span className="mr-1 text-sm text-muted">Variant</span>
+              {list.map((_, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  aria-pressed={i === index}
+                  aria-label={`Variant ${i + 1} of ${list.length}`}
+                  onClick={() => setWanted(i)}
+                  className={cx(
+                    'size-9 rounded-full border text-sm tabular transition-colors',
+                    i === index ? 'border-lilac bg-lilac text-night' : 'border-line-strong text-ink-soft hover:border-lilac',
+                  )}
+                >
+                  {i + 1}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="mt-6">
+          <Variant key={`${picked}-${index}`} original={original} text={current} />
+        </div>
+
+        <div className="mt-8 grid gap-x-12 gap-y-8 md:grid-cols-2">
+          <FilterCheck original={original} disguised={current} />
+          <div>
+            <p className="font-medium">Why it can work</p>
+            <p className="mt-2 leading-relaxed text-ink-soft">{guide.why}</p>
+            <p className="mt-4 font-medium">What it does</p>
+            <p className="mt-2 leading-relaxed text-ink-soft">{(info?.description ?? guide.short).replaceAll('->', '→')}</p>
+          </div>
+        </div>
       </div>
-    </li>
+    </div>
   )
 }
 
-function Variant({ index, count, original, text }: { index: number; count: number; original: string; text: string }) {
+function Variant({ original, text }: { original: string; text: string }) {
   const [copied, setCopied] = useState(false)
   const { zeroWidth, lookalikes } = inspectText(text)
   const growth = [...text].length - [...original].length
@@ -237,9 +298,9 @@ function Variant({ index, count, original, text }: { index: number; count: numbe
   ].filter(Boolean)
 
   return (
-    <div className="rounded-md bg-panel px-4 py-3.5">
+    <div className="rounded-2xl bg-panel px-5 py-4">
       <div className="mb-2 flex items-center justify-between gap-3 text-xs text-muted">
-        <span>{count > 1 ? `Variant ${index + 1} of ${count}` : 'Disguised payload'}</span>
+        <span>Disguised text</span>
         <span className="flex items-center gap-3">
           {facts.length > 0 && <span className="tabular">{facts.join(', ')}</span>}
           <Button
@@ -261,10 +322,10 @@ function Variant({ index, count, original, text }: { index: number; count: numbe
           </Button>
         </span>
       </div>
-      <p className="font-mono text-[14px] leading-relaxed">
-        <VisibleText text={text} />
+      <p className="min-h-[5.2em] font-mono text-lg leading-relaxed">
+        <VisibleText text={text} original={original} />
       </p>
-      <HiddenTrickLegend text={text} />
+      <HiddenTrickLegend text={text} original={original} />
     </div>
   )
 }

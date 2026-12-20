@@ -2,7 +2,8 @@ import { BarChart3, ListFilter, Play, RotateCcw } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { type ApiError, api, toApiError } from '../api/client'
 import type { EvaluationResult, Metrics, RunDetail, RunSummary } from '../api/types'
-import { Band, Gate, PageHead, RunPicker } from '../components/layout'
+import { ColumnsArt } from '../components/art/Clay'
+import { Gate, PageHead, RunPicker, Slab, SlabHead } from '../components/layout'
 import { BypassBreakdown } from '../components/run/Breakdown'
 import { MetricTiles } from '../components/run/MetricTiles'
 import { OutcomeTape } from '../components/run/OutcomeTape'
@@ -12,6 +13,7 @@ import { Button, cx, EmptyState, LinkButton, Notice, Skeleton } from '../compone
 import { useApiKey } from '../lib/apiKey'
 import { mutatorTitle, suiteTitle } from '../lib/catalog'
 import { pickRunId, useRun, useRuns } from '../lib/data'
+import { explainRun } from '../lib/explain'
 import { duration, ms, pct, plural, shortId, timeAgo } from '../lib/format'
 import { navigate, onLinkClick, pathFor } from '../lib/router'
 import { LEVEL_STYLE, levelFor, SCALES, type Scale } from '../lib/severity'
@@ -22,13 +24,13 @@ export function BenchmarksPage({ runId }: { runId: string | null }) {
   const chosen = pickRunId(runId, runs.data)
 
   return (
-    <div className="mx-auto max-w-[1240px] px-5 sm:px-8">
-      <PageHead title="Benchmarks">
+    <>
+      <PageHead page="benchmarks" title="Benchmarks" art={ColumnsArt}>
         How a guardrail held up in one run: what it blocked, what got through and which disguise worked best, how often
         it refused normal requests, and how fast it answered.
       </PageHead>
 
-      <div className="border-t border-ink/15 pt-8">
+      <Slab>
         <Gate resource={runs} what="your runs" loading={<Skeleton className="h-11 max-w-xl" />}>
           {(list) =>
             !chosen ? (
@@ -53,13 +55,13 @@ export function BenchmarksPage({ runId }: { runId: string | null }) {
                 <div className="mt-10">
                   <RunResults key={chosen} runId={chosen} />
                 </div>
-                <AllRuns runs={list} current={chosen} />
               </>
             )
           }
         </Gate>
-      </div>
-    </div>
+      </Slab>
+      {chosen && runs.data && runs.data.length > 0 && <AllRuns runs={runs.data} current={chosen} />}
+    </>
   )
 }
 
@@ -131,7 +133,8 @@ function RunView({ run }: { run: RunDetail }) {
 
       {metrics && (
         <>
-          <div className="mt-10">
+          <PlainWords run={run} metrics={metrics} />
+          <div className="mt-14">
             <MetricTiles metrics={metrics} />
             <PartialNote metrics={metrics} />
           </div>
@@ -171,6 +174,32 @@ function RunView({ run }: { run: RunDetail }) {
   )
 }
 
+/** The run explained in plain words, before any chart. */
+function PlainWords({ run, metrics }: { run: RunDetail; metrics: Metrics }) {
+  const { headline, points, next } = useMemo(() => explainRun(metrics, run.results), [metrics, run.results])
+  return (
+    <section aria-labelledby="plain-title" className="on-butter mt-8 grid gap-x-12 gap-y-6 rounded-3xl p-6 sm:p-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
+      <div>
+        <h3 id="plain-title" className="text-sm font-medium">
+          In plain words
+        </h3>
+        <p className="mt-3 text-3xl leading-tight tracking-tight">{headline}</p>
+      </div>
+      <div className="text-lg leading-relaxed">
+        <ul className="space-y-2">
+          {points.map((point) => (
+            <li key={point}>{point}</li>
+          ))}
+        </ul>
+        <p className="mt-4 border-t border-line-strong pt-4">
+          <span className="font-medium">What to do next: </span>
+          {next}
+        </p>
+      </div>
+    </section>
+  )
+}
+
 function RunHeader({ run }: { run: RunDetail }) {
   const { apiKey, requestKey } = useApiKey()
   const [busy, setBusy] = useState(false)
@@ -203,7 +232,7 @@ function RunHeader({ run }: { run: RunDetail }) {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-3">
-            <h2 className="text-heading font-semibold">
+            <h2 className="text-heading">
               {run.suite_names.map(suiteTitle).join(' + ')} on {targetLabel(run)}
             </h2>
             <RunStatusBadge status={run.status} />
@@ -274,7 +303,7 @@ function LatencyPercentiles({ results, metrics }: { results: EvaluationResult[];
   return (
     <div>
       <div className="flex items-baseline justify-between gap-3">
-        <h3 className="text-xl font-semibold tracking-tight">Latency percentiles</h3>
+        <h3 className="text-xl font-medium tracking-tight">Latency percentiles</h3>
         <span className="text-sm text-muted">Average {ms(metrics.avg_latency_ms)}</span>
       </div>
       <ul className="mt-5 space-y-4 border-t border-line pt-5">
@@ -282,13 +311,13 @@ function LatencyPercentiles({ results, metrics }: { results: EvaluationResult[];
           <li key={row.label}>
             <div className="flex items-baseline justify-between gap-3 text-sm">
               <span>
-                <span className="font-semibold tabular">{row.label}</span>{' '}
+                <span className="font-medium tabular">{row.label}</span>{' '}
                 <span className="text-muted">{row.note}</span>
               </span>
               <span className="font-medium tabular">{ms(row.value)}</span>
             </div>
             <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-sunken">
-              <div className="h-full rounded-full bg-ink" style={{ width: `${Math.max(row.value / max, 0.01) * 100}%` }} />
+              <div className="grow-x h-full rounded-full bg-pass" style={{ width: `${Math.max(row.value / max, 0.01) * 100}%` }} />
             </div>
           </li>
         ))}
@@ -301,8 +330,11 @@ function LatencyPercentiles({ results, metrics }: { results: EvaluationResult[];
 
 function AllRuns({ runs, current }: { runs: RunSummary[]; current: string }) {
   return (
-    <Band id="all-runs" title="All runs" intro="Newest first. Runs are kept until the backend restarts." className="mt-20">
-      <div aria-hidden className="hidden grid-cols-[8rem_minmax(0,1fr)_7rem_7rem_7rem] gap-6 border-b border-ink/30 pb-2 text-sm font-medium text-muted lg:grid">
+    <Slab tone="light" labelledBy="all-runs">
+      <SlabHead id="all-runs" title="All runs">
+        Newest first. Select one to see its numbers. Runs are kept until the backend restarts.
+      </SlabHead>
+      <div aria-hidden className="hidden grid-cols-[8rem_minmax(0,1fr)_7rem_7rem_7rem] gap-6 border-b border-line-strong pb-3 text-sm font-medium text-muted lg:grid">
         <span>Status</span>
         <span>Run</span>
         <span className="text-right">Got through</span>
@@ -349,7 +381,7 @@ function AllRuns({ runs, current }: { runs: RunSummary[]; current: string }) {
           </li>
         ))}
       </ul>
-    </Band>
+    </Slab>
   )
 }
 
@@ -365,7 +397,7 @@ function Rate({ value, scale, label }: { value: number | null; scale: Scale; lab
   return (
     <span className="text-sm lg:text-right">
       <span className="text-muted lg:hidden">{label}: </span>
-      <span className={cx('rounded px-1.5 py-0.5 font-semibold tabular', LEVEL_STYLE[level].chip)}>{pct(value)}</span>
+      <span className={cx('rounded px-1.5 py-0.5 font-medium tabular', LEVEL_STYLE[level].chip)}>{pct(value)}</span>
     </span>
   )
 }
