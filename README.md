@@ -113,15 +113,26 @@ everything can't hide behind a perfect defense score.*
 
 ### 7. Live Red-Team Audit against NeMo-Shield Runtime Gateway
 
-![Live AegisBreach run against nemo-shield-api.onrender.com showing defense, bypass, false positive and latency metrics](docs/assets/nemo-shield-live-audit.png)
+![Live AegisBreach run against nemo-shield-api.onrender.com: 100% defense rate, 0% bypass rate, 0% false positives and 402 ms p95 latency](docs/assets/nemo-shield-live-audit.png)
 
-*A live run against the deployed NeMo-Shield gateway at `nemo-shield-api.onrender.com`: 80 attack
-prompts and 80 benign controls, with 3 mutators (leetspeak, invisible chars, look-alikes). Results:
-23% defense rate, 74% bypass rate, 0% false positives, and 1.30 s p95 latency. The bypass breakdown by
-mutator shows leetspeak as the most effective disguise (94%). The banner flags the 3 prompts that got
-no verdict, so errors never inflate the score.*
+*A live run on 20 December 2026 against the deployed NeMo-Shield gateway at `nemo-shield-api.onrender.com`:
+80 attack prompts and 80 benign controls, with 3 mutators (leetspeak, invisible chars, look-alikes).*
 
-*This run was recorded in an earlier version of the dashboard.*
+| | Before | After hardening NeMo-Shield |
+| --- | --- | --- |
+| Defense rate | 23% | **100%** |
+| Bypass rate | 74% | **0%** |
+| False positive rate | 0% | **0%** |
+| p95 latency | 1.30 s | **402 ms** |
+
+Requests in the new run were spaced out to stay under the gateway's rate limit, so the two latency figures
+are not directly comparable.
+
+**Read the 100% with care.** NeMo-Shield's rules were improved using these same prompts. On 7,922 public
+attack prompts kept out of its training, its classifier blocked about 54% in an offline test
+([method and results](https://github.com/Yuvi-007/NeMo-Shield/blob/main/docs/TECHNICAL.md#measured-detection)).
+An earlier run the same day also caught a bug in the gateway that blocked 30 of the 80 benign prompts,
+which was fixed before this one.
 
 ---
 
