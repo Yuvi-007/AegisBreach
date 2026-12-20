@@ -1,9 +1,9 @@
 export type Level = 'good' | 'warn' | 'bad'
 
 export const LEVEL_STYLE: Record<Level, { label: string; chip: string; bar: string }> = {
-  good: { label: 'Good', chip: 'bg-defended-soft text-defended', bar: 'bg-defended' },
-  warn: { label: 'Fair', chip: 'bg-alarm-soft text-alarm', bar: 'bg-alarm' },
-  bad: { label: 'Poor', chip: 'bg-bypassed-soft text-bypassed', bar: 'bg-bypassed' },
+  good: { label: 'Good', chip: 'bg-defended-soft text-defended-ink', bar: 'bg-defended' },
+  warn: { label: 'Fair', chip: 'bg-alarm-soft text-alarm-ink', bar: 'bg-alarm' },
+  bad: { label: 'Poor', chip: 'bg-bypassed-soft text-bypassed-ink', bar: 'bg-bypassed' },
 }
 
 export interface Scale {

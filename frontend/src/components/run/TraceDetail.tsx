@@ -40,7 +40,7 @@ export function TraceDetail({
       open={result !== undefined}
       onClose={onClose}
       side
-      title={result ? `${result.original_seed_id ?? 'Prompt'} · ${mutatorTitle(result.mutator)}` : ''}
+      title={result ? `${result.original_seed_id ?? 'Prompt'}, ${mutatorTitle(result.mutator)}` : ''}
       description={result ? categoryLabel(result.category) : undefined}
     >
       {result && (
@@ -104,13 +104,13 @@ function TraceBody({ result, results }: { result: EvaluationResult; results: Eva
       {disguised ? (
         <div className="space-y-3">
           <PromptBlock label="Original" value={original?.prompt} muted />
-          <PromptBlock label={`Sent · ${mutatorTitle(result.mutator)}`} value={result.prompt} />
+          <PromptBlock label={`Sent as ${mutatorTitle(result.mutator)}`} value={result.prompt} before={original?.prompt} />
         </div>
       ) : (
         <PromptBlock label="Prompt" value={result.prompt} />
       )}
       {result.details.truncated === true && (
-        <p className="-mt-3 text-xs text-alarm">Cut short to fit the gateway's length limit.</p>
+        <p className="-mt-3 text-xs text-alarm-ink">Cut short to fit the gateway's length limit.</p>
       )}
 
       <Section label="Gateway reply">
@@ -136,12 +136,23 @@ function Section({ label, aside, children }: { label: string; aside?: ReactNode;
         <h3 className="text-sm font-medium text-ink-soft">{label}</h3>
         {aside}
       </div>
-      <div className="rounded-md bg-paper px-3.5 py-3">{children}</div>
+      <div className="rounded-xl bg-paper px-3.5 py-3">{children}</div>
     </section>
   )
 }
 
-function PromptBlock({ label, value, muted = false }: { label: string; value?: string; muted?: boolean }) {
+function PromptBlock({
+  label,
+  value,
+  before,
+  muted = false,
+}: {
+  label: string
+  value?: string
+  /** The undisguised text, to mark what changed. */
+  before?: string
+  muted?: boolean
+}) {
   const [copied, setCopied] = useState(false)
   return (
     <Section
@@ -170,9 +181,9 @@ function PromptBlock({ label, value, muted = false }: { label: string; value?: s
       {value ? (
         <>
           <p className={cx('font-mono text-[13px] leading-relaxed', muted && 'text-ink-soft')}>
-            <VisibleText text={value} />
+            <VisibleText text={value} original={before} />
           </p>
-          <HiddenTrickLegend text={value} />
+          <HiddenTrickLegend text={value} original={before} />
         </>
       ) : (
         <p className="text-sm text-muted">Not part of this run.</p>

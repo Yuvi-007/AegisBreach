@@ -30,7 +30,7 @@ export function OutcomeTape({
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <h3 className="text-xl font-semibold tracking-tight">Every prompt at a glance</h3>
+        <h3 className="text-xl font-medium tracking-tight">Every prompt at a glance</h3>
         <ul className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
           {OUTCOME_ORDER.filter((o) => counts.has(o)).map((o) => (
             <li key={o} className="inline-flex items-center gap-1">

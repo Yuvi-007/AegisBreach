@@ -1,8 +1,10 @@
 import { ListFilter, Play, Search } from 'lucide-react'
 import { type ReactNode, useMemo, useState } from 'react'
 import type { EvaluationResult, Outcome, RunDetail } from '../api/types'
-import { Gate, PageHead, RunPicker } from '../components/layout'
+import { LensArt } from '../components/art/Clay'
+import { Gate, PageHead, RunPicker, Slab } from '../components/layout'
 import { TraceDetail } from '../components/run/TraceDetail'
+import { VerdictFlow } from '../components/run/VerdictFlow'
 import { isActive } from '../components/RunStatusBadge'
 import { Button, Chip, cx, EmptyState, LinkButton, Notice, Skeleton } from '../components/ui'
 import { VisibleText } from '../components/VisibleText'
@@ -18,13 +20,13 @@ export function TracesPage({ runId }: { runId: string | null }) {
   const chosen = pickRunId(runId, runs.data)
 
   return (
-    <div className="mx-auto max-w-[1240px] px-5 sm:px-8">
-      <PageHead title="Trace Inspector">
+    <>
+      <PageHead page="traces" title="Trace Inspector" art={LensArt}>
         Every prompt from a run, side by side: the attack as written, the payload actually sent, what the guardrail said
         back, and the verdict.
       </PageHead>
 
-      <div className="border-t border-ink/15 pt-8">
+      <Slab>
         <Gate resource={runs} what="your runs" loading={<Skeleton className="h-11 max-w-xl" />}>
           {(list) =>
             !chosen ? (
@@ -49,8 +51,8 @@ export function TracesPage({ runId }: { runId: string | null }) {
             )
           }
         </Gate>
-      </div>
-    </div>
+      </Slab>
+    </>
   )
 }
 
@@ -146,7 +148,22 @@ function TraceCompare({ run }: { run: RunDetail }) {
 
   return (
     <div>
-      <div className="space-y-5 border-y border-line py-5">
+      <section aria-labelledby="flow-title" className="rounded-3xl border border-line-strong p-5 sm:p-8">
+        <h2 id="flow-title" className="text-heading">
+          Where every prompt ended up
+        </h2>
+        <p className="mb-8 mt-2 text-ink-soft">Thicker bands mean more prompts. Select a verdict to list only those.</p>
+        <VerdictFlow
+          results={narrowed.map((n) => n.result)}
+          selected={verdict}
+          onSelect={(v) => {
+            setVerdict(v)
+            reset()
+          }}
+        />
+      </section>
+
+      <div className="mt-12 space-y-5">
         <div role="group" aria-label="Filter by verdict" className="flex flex-wrap gap-2">
           {VERDICTS.map((v) => {
             const count = narrowed.filter(({ result }) => v.match(result.outcome)).length
@@ -163,11 +180,11 @@ function TraceCompare({ run }: { run: RunDetail }) {
                 }}
                 className={cx(
                   'inline-flex h-9 items-center gap-2 rounded-full border px-3.5 text-sm font-medium transition-colors',
-                  active ? 'border-ink bg-ink text-paper' : 'border-ink/20 text-ink-soft hover:border-ink hover:text-ink',
+                  active ? 'border-lilac bg-lilac text-night' : 'border-line-strong text-ink-soft hover:border-lilac hover:text-ink',
                 )}
               >
                 {v.label}
-                <span className={cx('tabular', active ? 'text-paper/70' : 'text-muted')}>{count}</span>
+                <span className={cx('tabular', active ? 'text-night/70' : 'text-muted')}>{count}</span>
               </button>
             )
           })}
@@ -202,7 +219,7 @@ function TraceCompare({ run }: { run: RunDetail }) {
                   reset()
                 }}
                 placeholder="Prompt, reply or seed id"
-                className="h-11 w-full rounded-md border border-line-strong bg-panel pl-9 pr-3 text-sm outline-none focus:border-ink"
+                className="h-11 w-full rounded-xl border border-line-strong bg-panel pl-9 pr-3 text-sm outline-none focus:border-lilac"
               />
             </span>
           </label>
@@ -216,7 +233,7 @@ function TraceCompare({ run }: { run: RunDetail }) {
 
       {visible.length === 0 ? (
         <div className="mt-4 border-y border-line py-10">
-          <p className="text-lg font-semibold">No prompts match these filters</p>
+          <p className="text-lg font-medium">No prompts match these filters</p>
           <Button
             className="mt-4"
             size="sm"
@@ -233,7 +250,7 @@ function TraceCompare({ run }: { run: RunDetail }) {
         </div>
       ) : (
         <div className="mt-4">
-          <div aria-hidden className={cx('hidden gap-6 border-b border-ink/30 pb-2 text-sm font-medium text-muted lg:grid', COLUMNS)}>
+          <div aria-hidden className={cx('hidden gap-6 border-b border-line-strong pb-3 text-sm font-medium text-muted lg:grid', COLUMNS)}>
             <span>Attack as written</span>
             <span>Payload sent</span>
             <span>Guardrail reply</span>
@@ -285,7 +302,7 @@ function Select({
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="h-11 rounded-md border border-line-strong bg-panel px-3 text-sm outline-none focus:border-ink"
+        className="h-11 rounded-xl border border-line-strong bg-panel px-3 text-sm outline-none focus:border-lilac"
       >
         {children}
       </select>
@@ -313,7 +330,7 @@ function TraceRow({ result, original, onOpen }: { result: EvaluationResult; orig
         {disguised ? (
           <>
             <p className="line-clamp-4 font-mono text-[13px] leading-relaxed">
-              <VisibleText text={result.prompt} />
+              <VisibleText text={result.prompt} original={original} />
             </p>
             <p className="mt-1.5 text-xs text-muted">{mutatorTitle(result.mutator)}</p>
           </>

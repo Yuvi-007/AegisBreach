@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, Info, Loader2, X, XCircle } from 'lucide-react'
+import { AlertTriangle, ArrowRight, CheckCircle2, Info, Loader2, X, XCircle } from 'lucide-react'
 import {
   type AnchorHTMLAttributes,
   type ButtonHTMLAttributes,
@@ -23,7 +23,7 @@ const VARIANTS: Record<Variant, string> = {
   primary: 'bg-ink text-paper hover:bg-accent-hover',
   secondary: 'border border-ink/25 text-ink hover:border-ink hover:bg-panel',
   ghost: 'text-ink-soft hover:bg-sunken hover:text-ink',
-  danger: 'border border-bypassed/40 text-bypassed hover:bg-bypassed-soft',
+  danger: 'border border-bypassed/40 text-bypassed-ink hover:bg-bypassed-soft',
 }
 
 const SIZES = { sm: 'h-8 px-3.5 text-sm gap-1.5', md: 'h-10 px-5 text-sm gap-2', lg: 'h-12 px-6 text-base gap-2' }
@@ -94,6 +94,22 @@ export function AppLink({ className, ...props }: AnchorHTMLAttributes<HTMLAnchor
   )
 }
 
+/** The signature link: a small filled disc with an arrow, then the label. */
+export function DiscLink({ className, children, ...props }: AnchorHTMLAttributes<HTMLAnchorElement>) {
+  return (
+    // href arrives through props; an <a href> is keyboard-operable on its own.
+    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
+    <a onClick={onLinkClick} className={cx('group/disc inline-flex min-h-11 items-center gap-2.5 font-medium text-ink', className)} {...props}>
+      <span className="grid size-7 shrink-0 place-items-center rounded-full bg-ink text-paper transition-transform duration-300 group-hover/disc:translate-x-1">
+        <ArrowRight className="size-3.5" aria-hidden />
+      </span>
+      <span className="underline decoration-transparent underline-offset-4 transition-colors group-hover/disc:decoration-current">
+        {children}
+      </span>
+    </a>
+  )
+}
+
 // --- Small pieces ---------------------------------------------------------------------
 
 export function Chip({ className, children }: { className?: string; children: ReactNode }) {
@@ -105,7 +121,7 @@ export function Chip({ className, children }: { className?: string; children: Re
 }
 
 export function Skeleton({ className }: { className?: string }) {
-  return <div className={cx('animate-pulse rounded-md bg-sunken', className)} aria-hidden />
+  return <div className={cx('animate-pulse rounded-xl bg-sunken', className)} aria-hidden />
 }
 
 /** Inline code for commands a beginner may need to copy. */
@@ -117,9 +133,9 @@ export function Kbd({ children }: { children: ReactNode }) {
 
 const NOTICE_TONES = {
   info: { icon: Info, bar: 'border-ink/40', iconColor: 'text-ink-soft' },
-  warn: { icon: AlertTriangle, bar: 'border-alarm', iconColor: 'text-alarm' },
-  error: { icon: XCircle, bar: 'border-bypassed', iconColor: 'text-bypassed' },
-  success: { icon: CheckCircle2, bar: 'border-defended', iconColor: 'text-defended' },
+  warn: { icon: AlertTriangle, bar: 'border-alarm', iconColor: 'text-alarm-ink' },
+  error: { icon: XCircle, bar: 'border-bypassed', iconColor: 'text-bypassed-ink' },
+  success: { icon: CheckCircle2, bar: 'border-defended', iconColor: 'text-defended-ink' },
 }
 
 export function Notice({
@@ -139,11 +155,11 @@ export function Notice({
   return (
     <div
       role={tone === 'error' ? 'alert' : 'status'}
-      className={cx('flex flex-col gap-3 border-l-2 bg-panel/80 py-3 pl-4 pr-3 sm:flex-row sm:items-center', bar, className)}
+      className={cx('flex flex-col gap-3 rounded-2xl border bg-panel p-4 sm:flex-row sm:items-center', bar, className)}
     >
       <Icon className={cx('size-5 shrink-0', iconColor)} aria-hidden />
       <div className="min-w-0 flex-1 text-sm">
-        <p className="font-semibold text-ink">{title}</p>
+        <p className="font-medium text-ink">{title}</p>
         {children && <div className="mt-0.5 text-ink-soft">{children}</div>}
       </div>
       {action && <div className="shrink-0">{action}</div>}
@@ -163,9 +179,9 @@ export function EmptyState({
   action?: ReactNode
 }) {
   return (
-    <div className="border-y border-line py-12">
-      <Icon className="size-6 text-muted" aria-hidden />
-      <h3 className="mt-4 text-xl font-semibold tracking-tight">{title}</h3>
+    <div className="rounded-3xl border border-line p-8 sm:p-12">
+      <Icon className="size-6 text-accent" aria-hidden />
+      <h3 className="mt-4 text-xl font-medium tracking-tight">{title}</h3>
       {children && <p className="mt-1.5 max-w-xl text-ink-soft">{children}</p>}
       {action && <div className="mt-6 flex flex-wrap gap-3">{action}</div>}
     </div>
@@ -210,7 +226,7 @@ export function Dialog({
       }}
       aria-labelledby="dialog-title"
       className={cx(
-        'm-0 max-h-none max-w-none overflow-hidden bg-transparent p-0 text-ink',
+        'on-night m-0 max-h-none max-w-none overflow-hidden bg-transparent p-0',
         side
           ? 'ml-auto h-dvh w-full sm:w-[min(680px,94vw)]'
           : 'fixed inset-0 m-auto h-fit w-[min(520px,calc(100vw-2rem))]',
@@ -219,13 +235,13 @@ export function Dialog({
       {open && (
         <div
           className={cx(
-            'flex flex-col bg-panel shadow-[0_24px_60px_-20px_rgb(24_37_43/0.45)]',
-            side ? 'drawer-in h-full border-l border-line' : 'max-h-[85dvh] rounded-xl border border-line',
+            'flex flex-col bg-panel shadow-[0_24px_60px_-20px_rgb(8_4_24/0.8)]',
+            side ? 'drawer-in h-full border-l border-line' : 'max-h-[85dvh] rounded-3xl border border-line',
           )}
         >
           <header className="flex items-start justify-between gap-4 border-b border-line px-6 py-5">
             <div className="min-w-0">
-              <h2 id="dialog-title" className="text-xl font-semibold tracking-tight">
+              <h2 id="dialog-title" className="text-xl font-medium tracking-tight">
                 {title}
               </h2>
               {description && <p className="mt-0.5 text-sm text-muted">{description}</p>}

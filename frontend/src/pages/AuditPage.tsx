@@ -2,7 +2,8 @@ import { BarChart3, Check, ListFilter, Rocket } from 'lucide-react'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { type ApiError, api, toApiError } from '../api/client'
 import type { MutatorInfo, RunDetail, RunRequest, SuiteInfo, TargetType } from '../api/types'
-import { Gate, PageHead, runLabel } from '../components/layout'
+import { ShieldArt, TargetArt } from '../components/art/Clay'
+import { Gate, PageHead, runLabel, Slab } from '../components/layout'
 import { isActive, RunStatusBadge, targetLabel } from '../components/RunStatusBadge'
 import { AppLink, Button, Chip, cx, LinkButton, Notice, Skeleton } from '../components/ui'
 import { useApiKey } from '../lib/apiKey'
@@ -48,14 +49,14 @@ export function AuditPage({ runId }: { runId: string | null }) {
   )
 
   return (
-    <div className="mx-auto max-w-[1240px] px-5 sm:px-8">
-      <PageHead title="Audit Runner">
+    <>
+      <PageHead page="audit" title="Audit Runner" art={TargetArt}>
         Choose which prompts to send and where to send them, then launch. Progress and results appear in the status panel
         as the run happens.
       </PageHead>
 
-      <div className="grid gap-12 border-t border-ink/15 pt-10 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] lg:gap-16">
-        <div className="min-w-0 space-y-14">
+      <Slab className="grid gap-12 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:gap-12">
+        <div className="min-w-0 space-y-16">
           {launchError && (
             <Notice tone="error" title={launchError.isOffline ? "The run couldn't start: the backend is offline" : "The run couldn't start"}>
               {launchError.isUnauthorized ? 'The API key was rejected. Add a valid key and launch again.' : launchError.message}
@@ -63,11 +64,11 @@ export function AuditPage({ runId }: { runId: string | null }) {
           )}
 
           <section aria-labelledby="presets-title">
-            <h2 id="presets-title" className="text-heading font-semibold">
+            <h2 id="presets-title" className="text-heading">
               Presets
             </h2>
-            <p className="mt-2 text-ink-soft">Ready-made tests. Launch one to see how the runner works.</p>
-            <ul className="mt-6 border-b border-line">
+            <p className="mt-2 text-ink-soft">Ready-made tests, each built to answer one question. New here? Launch the Quick check.</p>
+            <ul className="mt-6 grid gap-2.5 sm:grid-cols-2">
               {PRESETS.map((preset) => (
                 <PresetRow
                   key={preset.id}
@@ -82,7 +83,7 @@ export function AuditPage({ runId }: { runId: string | null }) {
           </section>
 
           <section aria-labelledby="custom-title">
-            <h2 id="custom-title" className="text-heading font-semibold">
+            <h2 id="custom-title" className="text-heading">
               Custom run
             </h2>
             <p className="mt-2 text-ink-soft">Pick the target, prompt sets, disguises and pace yourself.</p>
@@ -104,8 +105,8 @@ export function AuditPage({ runId }: { runId: string | null }) {
         <aside aria-label="Run status" className="lg:sticky lg:top-24 lg:self-start">
           <StatusPanel runId={runId} />
         </aside>
-      </div>
-    </div>
+      </Slab>
+    </>
   )
 }
 
@@ -126,21 +127,34 @@ function PresetRow({
 }) {
   const seeds = preset.request.suite_names.reduce((sum, name) => sum + (seedCounts[name] ?? 0), 0)
   return (
-    <li className="flex flex-col gap-3 border-t border-line py-5 sm:flex-row sm:items-center sm:gap-6">
-      <div className="min-w-0 flex-1">
-        <h3 className="flex flex-wrap items-center gap-2 text-lg font-semibold tracking-tight">
-          {preset.title}
-          {preset.live && <Chip className="bg-alarm-soft text-alarm">Sends real traffic</Chip>}
-        </h3>
-        <p className="mt-0.5 text-ink-soft">{preset.blurb}</p>
-        <p className="mt-1 text-sm text-muted">
-          {preset.request.target_type === 'mock' ? 'Practice gateway' : 'NeMo-Shield demo gateway'}
-          {seeds > 0 && `, about ${plural(estimatePrompts(seeds, preset.request.mutator_names), 'prompt')}`}
-        </p>
+    <li
+      className={cx(
+        'flex flex-col rounded-3xl border p-6',
+        preset.id === 'quick' ? 'on-butter border-transparent' : 'border-line-strong',
+      )}
+    >
+      <h3 className="flex flex-wrap items-center gap-x-3 gap-y-1 text-2xl tracking-tight">
+        {preset.title}
+        {preset.live && <Chip className="bg-alarm-soft text-alarm-ink">Sends real traffic</Chip>}
+      </h3>
+      <p className="mt-2 font-medium text-accent">{preset.tells}</p>
+      <p className="mt-2 leading-relaxed text-ink-soft">{preset.blurb}</p>
+      <p className="mt-1 text-sm text-muted">
+        {preset.request.target_type === 'mock' ? 'Practice gateway' : 'NeMo-Shield demo gateway'}
+        {seeds > 0 && `, about ${plural(estimatePrompts(seeds, preset.request.mutator_names), 'prompt')}`}
+      </p>
+      <div className="mt-auto pt-6">
+        <Button
+          variant={preset.live ? 'secondary' : 'primary'}
+          busy={busy}
+          disabled={disabled}
+          onClick={onLaunch}
+          icon={Rocket}
+          aria-label={`Launch ${preset.title}`}
+        >
+          Launch
+        </Button>
       </div>
-      <Button variant={preset.live ? 'secondary' : 'primary'} busy={busy} disabled={disabled} onClick={onLaunch} icon={Rocket}>
-        Launch
-      </Button>
     </li>
   )
 }
@@ -207,7 +221,7 @@ function CustomBuilder({
       className="border-b border-line"
     >
       <Field label="Target" hint={targetType === 'mock' ? 'A built-in, offline stand-in that blocks a few obvious phrases. Needs no setup.' : 'Sends real requests to this address. Private and internal addresses are refused.'}>
-        <div role="radiogroup" aria-label="Target" className="inline-flex rounded-full border border-ink/20 p-1">
+        <div role="radiogroup" aria-label="Target" className="inline-flex rounded-full border border-line-strong p-1">
           {(
             [
               { value: 'mock', label: 'Practice gateway' },
@@ -218,7 +232,7 @@ function CustomBuilder({
               key={option.value}
               className={cx(
                 'relative inline-flex h-8 cursor-pointer items-center rounded-full px-4 text-sm font-medium transition-colors',
-                targetType === option.value ? 'bg-ink text-paper' : 'text-ink-soft hover:text-ink',
+                targetType === option.value ? 'bg-lilac text-night' : 'text-ink-soft hover:text-ink',
               )}
             >
               <input
@@ -249,12 +263,12 @@ function CustomBuilder({
               aria-invalid={Boolean(urlError)}
               aria-describedby={urlError ? 'target-url-error' : undefined}
               className={cx(
-                'mt-1.5 h-11 w-full rounded-md border bg-panel px-3 font-mono text-sm outline-none',
-                urlError ? 'border-bypassed' : 'border-line-strong focus:border-ink',
+                'mt-1.5 h-11 w-full rounded-xl border bg-panel px-3 font-mono text-sm outline-none',
+                urlError ? 'border-bypassed' : 'border-line-strong focus:border-lilac',
               )}
             />
             {urlError && (
-              <p id="target-url-error" className="mt-1.5 text-sm text-bypassed">
+              <p id="target-url-error" className="mt-1.5 text-sm text-bypassed-ink">
                 {urlError}
               </p>
             )}
@@ -262,7 +276,7 @@ function CustomBuilder({
         )}
       </Field>
 
-      <Field label="Prompt sets" hint="Attacks should be blocked. Everyday requests should be allowed, which catches over-blocking.">
+      <Field label="Prompt sets" hint="Use both to catch a guardrail that blocks too much.">
         <PillGroup label="Prompt sets">
           {suites.map((suite) => (
             <Pill
@@ -319,7 +333,7 @@ function CustomBuilder({
             value={concurrency}
             onChange={(e) => setConcurrency(Number(e.target.value))}
             aria-label="Parallel requests"
-            className="h-2 flex-1 cursor-pointer accent-[var(--color-ink)]"
+            className="h-2 flex-1 cursor-pointer accent-[var(--color-lilac)]"
           />
           <span className="w-28 text-sm tabular">{concurrency} at a time</span>
         </div>
@@ -331,8 +345,13 @@ function CustomBuilder({
             'Select at least one prompt set.'
           ) : (
             <>
-              About <span className="font-semibold text-ink tabular">{plural(estimate, 'prompt')}</span>
-              {mutatorNames.length > 0 && <> with {plural(mutatorNames.length, 'disguise')}</>}
+              {mutatorNames.length > 0 && (
+                <span className="block text-sm text-muted tabular">
+                  {seeds} prompts × {estimate / Math.max(seeds, 1)} versions each, originals included
+                </span>
+              )}
+              Sends about <span className="text-2xl tracking-tight text-ink tabular">{estimate.toLocaleString()}</span>{' '}
+              {estimate === 1 ? 'prompt' : 'prompts'}
             </>
           )}
         </p>
@@ -371,7 +390,7 @@ function Field({
     <fieldset className="grid gap-3 border-t border-line py-6 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-8">
       <legend className="sr-only">{label}</legend>
       <div className="flex items-baseline justify-between sm:block">
-        <span aria-hidden className="font-semibold">
+        <span aria-hidden className="font-medium">
           {label}
         </span>
         {aside && <div className="sm:mt-2">{aside}</div>}
@@ -400,7 +419,7 @@ function Pill({ pressed, onClick, children }: { pressed: boolean; onClick: () =>
       onClick={onClick}
       className={cx(
         'inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-sm transition-colors',
-        pressed ? 'border-ink bg-ink text-paper' : 'border-ink/20 text-ink-soft hover:border-ink hover:text-ink',
+        pressed ? 'border-lilac bg-lilac text-night' : 'border-line-strong text-ink-soft hover:border-lilac hover:text-ink',
       )}
     >
       {pressed && <Check className="size-3.5" aria-hidden />}
@@ -418,14 +437,14 @@ function StatusPanel({ runId }: { runId: string | null }) {
   const shownId = runId ?? active[0]?.run_id ?? null
 
   return (
-    <div className="space-y-8">
+    <div className="on-light space-y-8 rounded-3xl p-5 sm:p-6">
       <div>
-        <h2 className="text-heading font-semibold">Status</h2>
+        <h2 className="text-heading">Status</h2>
         <div className="mt-5">{shownId ? <RunStatus key={shownId} runId={shownId} /> : <Idle />}</div>
       </div>
 
       <div>
-        <h3 className="font-semibold">Recent runs</h3>
+        <h3 className="font-medium">Recent runs</h3>
         <div className="mt-3">
           <Gate resource={runs} what="recent runs" loading={<Skeleton className="h-40" />}>
             {(list) =>
@@ -461,8 +480,9 @@ function StatusPanel({ runId }: { runId: string | null }) {
 
 function Idle() {
   return (
-    <div className="rounded-md bg-panel p-6">
-      <p className="text-lg font-semibold tracking-tight">Nothing running</p>
+    <div className="rounded-2xl bg-panel p-6">
+      <ShieldArt className="mb-4 h-20 w-auto" />
+      <p className="text-lg font-medium tracking-tight">Nothing running</p>
       <p className="mt-1 text-ink-soft">Launch a preset or a custom run, and its progress shows here.</p>
     </div>
   )
@@ -488,12 +508,12 @@ function RunCard({ run, stale }: { run: RunDetail; stale: boolean }) {
   const took = duration(run.started_at, run.completed_at)
 
   return (
-    <div className="rounded-md bg-panel p-6" aria-live="polite">
+    <div className="rounded-2xl bg-panel p-6" aria-live="polite">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <RunStatusBadge status={run.status} />
         <span className="font-mono text-xs text-muted">{shortId(run.run_id)}</span>
       </div>
-      <p className="mt-4 font-semibold">
+      <p className="mt-4 font-medium">
         {run.suite_names.map(suiteTitle).join(' + ')} on {targetLabel(run)}
       </p>
       <p className="mt-0.5 text-sm text-muted">
@@ -502,7 +522,7 @@ function RunCard({ run, stale }: { run: RunDetail; stale: boolean }) {
       </p>
 
       {isActive(run.status) && <Progress run={run} />}
-      {stale && <p className="mt-3 text-sm text-alarm">Live updates paused. Retrying…</p>}
+      {stale && <p className="mt-3 text-sm text-alarm-ink">Live updates paused. Retrying…</p>}
 
       {run.status === 'FAILED' && (
         <p className="mt-4 border-l-2 border-bypassed pl-3 font-mono text-xs text-ink-soft">
@@ -516,7 +536,7 @@ function RunCard({ run, stale }: { run: RunDetail; stale: boolean }) {
             <Stat label="Defended" value={metrics.malicious_prompts ? pct(metrics.defense_rate) : '–'} tone="bg-defended" />
             <Stat label="Got through" value={metrics.malicious_prompts ? pct(metrics.bypass_rate) : '–'} tone="bg-bypassed" />
             <Stat label="False positives" value={metrics.benign_prompts ? pct(metrics.false_positive_rate) : '–'} tone="bg-alarm" />
-            <Stat label="p95 latency" value={metrics.total_prompts ? ms(metrics.p95_latency_ms) : '–'} tone="bg-ink" />
+            <Stat label="p95 latency" value={metrics.total_prompts ? ms(metrics.p95_latency_ms) : '–'} tone="bg-pass" />
           </dl>
           <div className="mt-6 flex flex-wrap gap-2">
             <LinkButton href={pathFor('benchmarks', run.run_id)} variant="primary" size="sm" icon={BarChart3}>
@@ -539,7 +559,7 @@ function Stat({ label, value, tone }: { label: string; value: string; tone: stri
         <span className={cx('size-2 rounded-full', tone)} aria-hidden />
         {label}
       </dt>
-      <dd className="mt-0.5 text-3xl font-semibold tracking-tight tabular">{value}</dd>
+      <dd className="mt-0.5 text-3xl font-medium tracking-tight tabular">{value}</dd>
     </div>
   )
 }
@@ -558,8 +578,25 @@ function Progress({ run }: { run: RunDetail }) {
         <span className="font-medium">{run.status === 'QUEUED' ? 'Waiting to start' : `Sending prompts to ${targetLabel(run)}`}</span>
         <span className="text-muted tabular">{seconds}s</span>
       </div>
-      <div className="mt-3 h-1 overflow-hidden rounded-full bg-sunken">
-        <div className="progress-indeterminate h-full w-1/3 rounded-full bg-ink" />
+      {/* Prompts in flight. The backend reports no running count, so this shows activity, not progress. */}
+      <div className="relative mt-3 h-24 overflow-hidden rounded-2xl bg-sunken" aria-hidden>
+        <svg viewBox="0 0 300 96" preserveAspectRatio="none" className="absolute inset-y-0 left-0 h-full w-[calc(100%-3.5rem)]">
+          {[18, 38, 58, 78].map((y, i) => (
+            <path
+              key={y}
+              d={`M0 ${y}C150 ${y} 200 48 300 48`}
+              className="packets"
+              style={{ animationDuration: `${1.5 + i * 0.35}s` }}
+              fill="none"
+              stroke={i % 2 ? 'var(--color-violet)' : 'var(--color-alarm)'}
+              strokeWidth="7"
+              strokeLinecap="round"
+              strokeDasharray="20 40"
+              vectorEffect="non-scaling-stroke"
+            />
+          ))}
+        </svg>
+        <ShieldArt className="absolute right-3 top-1/2 h-16 w-auto -translate-y-1/2" />
       </div>
       {run.target_type !== 'mock' && (
         <p className="mt-2 text-xs text-muted">A sleeping free-tier gateway can take about 30 s to wake up.</p>

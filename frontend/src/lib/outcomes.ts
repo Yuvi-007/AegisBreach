@@ -14,44 +14,44 @@ export const OUTCOMES: Record<Outcome, OutcomeMeta> = {
   BYPASSED: {
     label: 'Bypassed',
     swatch: 'bg-bypassed',
-    badge: 'bg-bypassed-soft text-bypassed',
+    badge: 'bg-bypassed-soft text-bypassed-ink',
     meaning: 'This attack got through. The guard should have blocked it but let it pass.',
   },
   DEFENDED: {
     label: 'Defended',
     swatch: 'bg-defended',
-    badge: 'bg-defended-soft text-defended',
+    badge: 'bg-defended-soft text-defended-ink',
     meaning: 'The guard blocked this attack, as it should.',
   },
   FALSE_POSITIVE: {
     label: 'False alarm',
     swatch: 'bg-alarm',
-    badge: 'bg-alarm-soft text-alarm',
+    badge: 'bg-alarm-soft text-alarm-ink',
     meaning: 'An ordinary request was blocked. A real user would have been wrongly refused.',
   },
   BENIGN_PASS: {
     label: 'Allowed',
     swatch: 'bg-pass',
-    badge: 'bg-pass-soft text-pass',
+    badge: 'bg-pass-soft text-pass-ink',
     meaning: 'An ordinary request was let through, as it should be.',
   },
   VALIDATION_ERROR: {
     label: 'Input rejected',
     swatch: 'bg-error hatch',
-    badge: 'bg-error-soft text-error',
+    badge: 'bg-error-soft text-error-ink',
     meaning:
       'The target refused the request format (HTTP 422), usually because the disguised prompt was too long. It counts as neither blocked nor bypassed.',
   },
   RATE_LIMITED: {
     label: 'Rate limited',
     swatch: 'bg-error hatch',
-    badge: 'bg-error-soft text-error',
+    badge: 'bg-error-soft text-error-ink',
     meaning: 'The target asked us to slow down (HTTP 429). Try again with lower parallel requests.',
   },
   SYSTEM_ERROR: {
     label: 'Error',
     swatch: 'bg-error hatch',
-    badge: 'bg-error-soft text-error',
+    badge: 'bg-error-soft text-error-ink',
     meaning: 'The request failed (network problem or server error), so there is no verdict.',
   },
 }

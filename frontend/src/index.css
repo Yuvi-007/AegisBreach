@@ -1,47 +1,62 @@
 @import "tailwindcss";
 
-/* AegisBreach: a lab bench for disguised text.
-   Cool filter-paper ground, petrol ink. Colour is reserved for verdicts:
-   green = defended, red = bypassed, amber = false alarm and hidden characters,
-   slate = allowed, stone = no verdict. Everything else is ink on paper. */
+/* AegisBreach: soft layers, hard verdicts.
+   Navy slabs sit on a pale canvas; lilac, violet and butter carry the brand.
+   Green, red, amber and periwinkle are reserved for verdicts and were checked for
+   colour-blind separation on both the navy and the light surface.
+
+   The default tokens are the navy surface. .on-light and .on-butter redefine the
+   same tokens, so any component placed on them re-themes itself. */
 @theme {
-  --font-sans: "Schibsted Grotesk Variable", ui-sans-serif, system-ui, "Segoe UI", Roboto, Arial, sans-serif;
+  --font-sans: "Onest Variable", ui-sans-serif, system-ui, "Segoe UI", Roboto, Arial, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
 
-  --color-paper: #eceeea;
-  --color-panel: #f6f7f4;
-  --color-sunken: #e1e5e0;
-  --color-ink: #18252b;
-  --color-ink-soft: #33434a;
-  --color-muted: #56636a;
-  --color-line: #cdd3cf;
-  --color-line-strong: #aeb7b2;
+  --color-canvas: #faf9fe;
+  --color-night: #120d2b;
+  --color-lilac: #aaa5f8;
+  --color-violet: #6a5fdc;
+  --color-butter: #fbe08a;
 
-  --color-accent: #18252b;
-  --color-accent-hover: #26383f;
-  --color-accent-soft: #dce3e1;
+  --color-paper: #120d2b;
+  --color-panel: #1b1540;
+  --color-sunken: #271f57;
+  --color-ink: #f5f3fd;
+  --color-ink-soft: #d0cbe7;
+  --color-muted: #a7a1c9;
+  --color-line: #2f285d;
+  --color-line-strong: #574c96;
 
-  --color-defended: #1e7258;
-  --color-defended-soft: #d3e8df;
-  --color-bypassed: #c8342b;
-  --color-bypassed-soft: #f6ddd9;
-  --color-alarm: #9a6210;
-  --color-alarm-soft: #f3e6c9;
-  --color-pass: #4f6170;
-  --color-pass-soft: #dde3e7;
-  --color-error: #676c65;
-  --color-error-soft: #e3e4df;
+  --color-accent: #b5b0ff;
+  --color-accent-hover: #d9d6ff;
+  --color-accent-soft: #2d2566;
+
+  /* Fills for marks, *-ink for words, *-soft for badge grounds. */
+  --color-defended: #23a67c;
+  --color-defended-ink: #6fe0b6;
+  --color-defended-soft: #143a3b;
+  --color-bypassed: #f0685f;
+  --color-bypassed-ink: #ffa39b;
+  --color-bypassed-soft: #4a1d3c;
+  --color-alarm: #c98a1b;
+  --color-alarm-ink: #f4c765;
+  --color-alarm-soft: #42302f;
+  --color-pass: #7c86ee;
+  --color-pass-ink: #b4baff;
+  --color-pass-soft: #262a63;
+  --color-error: #7f789f;
+  --color-error-ink: #c6c1da;
+  --color-error-soft: #2c2650;
 
   /* Type scale (ratio ~1.25; display steps jump for the editorial headlines). */
-  --text-display: clamp(2.75rem, 1.4rem + 5.6vw, 6.5rem);
-  --text-display--line-height: 0.95;
-  --text-display--letter-spacing: -0.035em;
-  --text-title: clamp(2.25rem, 1.5rem + 3vw, 4rem);
-  --text-title--line-height: 1;
-  --text-title--letter-spacing: -0.03em;
-  --text-heading: clamp(1.5rem, 1.2rem + 1.2vw, 2.25rem);
+  --text-display: clamp(2.5rem, 1.5rem + 3.5vw, 4.75rem);
+  --text-display--line-height: 1.04;
+  --text-display--letter-spacing: -0.04em;
+  --text-title: clamp(2.25rem, 1.6rem + 2.6vw, 4rem);
+  --text-title--line-height: 1.04;
+  --text-title--letter-spacing: -0.04em;
+  --text-heading: clamp(1.6rem, 1.3rem + 1.3vw, 2.5rem);
   --text-heading--line-height: 1.1;
-  --text-heading--letter-spacing: -0.02em;
+  --text-heading--letter-spacing: -0.03em;
 }
 
 @layer base {
@@ -53,8 +68,10 @@
   }
 
   html {
-    background: var(--color-paper);
-    color: var(--color-ink);
+    background: var(--color-canvas);
+    color: var(--color-night);
+    scroll-behavior: smooth;
+    scroll-padding-top: 6rem;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
   }
@@ -67,11 +84,97 @@
     outline-offset: 3px;
   }
   ::selection {
-    background: var(--color-ink);
-    color: var(--color-paper);
+    background: var(--color-lilac);
+    color: var(--color-night);
   }
   dialog::backdrop {
-    background: rgb(24 37 43 / 0.45);
+    background: rgb(18 13 43 / 0.62);
+  }
+}
+
+/* Surfaces. Each sets its own ground and text, and re-themes everything inside. */
+@layer components {
+  .on-night,
+  .on-light,
+  .on-butter {
+    background-color: var(--color-paper);
+    color: var(--color-ink);
+  }
+  /* Same values as @theme, repeated so a navy block inside a light panel turns dark again. */
+  .on-night {
+    color-scheme: dark;
+    --color-paper: #120d2b;
+    --color-panel: #1b1540;
+    --color-sunken: #271f57;
+    --color-ink: #f5f3fd;
+    --color-ink-soft: #d0cbe7;
+    --color-muted: #a7a1c9;
+    --color-line: #2f285d;
+    --color-line-strong: #574c96;
+    --color-accent: #b5b0ff;
+    --color-accent-hover: #d9d6ff;
+    --color-accent-soft: #2d2566;
+    --color-defended: #23a67c;
+    --color-defended-ink: #6fe0b6;
+    --color-defended-soft: #143a3b;
+    --color-bypassed: #f0685f;
+    --color-bypassed-ink: #ffa39b;
+    --color-bypassed-soft: #4a1d3c;
+    --color-alarm: #c98a1b;
+    --color-alarm-ink: #f4c765;
+    --color-alarm-soft: #42302f;
+    --color-pass: #7c86ee;
+    --color-pass-ink: #b4baff;
+    --color-pass-soft: #262a63;
+    --color-error: #7f789f;
+    --color-error-ink: #c6c1da;
+    --color-error-soft: #2c2650;
+  }
+  .on-light {
+    color-scheme: light;
+    --color-paper: #ebe9f3;
+    --color-panel: #f8f7fd;
+    --color-sunken: #dcd8ea;
+    --color-ink: #120d2b;
+    --color-ink-soft: #3b355c;
+    --color-muted: #5f597f;
+    --color-line: #d0cbe1;
+    --color-line-strong: #a9a2c7;
+    --color-accent: #5b50d2;
+    --color-accent-hover: #2c2361;
+    --color-accent-soft: #d8d5fb;
+    --color-defended: #0f8460;
+    --color-defended-ink: #0b6148;
+    --color-defended-soft: #cbe9dd;
+    --color-bypassed: #cf3b40;
+    --color-bypassed-ink: #a8232e;
+    --color-bypassed-soft: #f8d8da;
+    --color-alarm: #b57a0c;
+    --color-alarm-ink: #7a5003;
+    --color-alarm-soft: #f6e5bb;
+    --color-pass: #5a63cf;
+    --color-pass-ink: #3d459d;
+    --color-pass-soft: #d9dcf9;
+    --color-error: #6d678a;
+    --color-error-ink: #544e70;
+    --color-error-soft: #dcd9e7;
+  }
+  .on-butter {
+    color-scheme: light;
+    --color-paper: #fbe08a;
+    --color-panel: #fdeeb9;
+    --color-sunken: #f0cd66;
+    --color-ink: #1a1238;
+    --color-ink-soft: #40345a;
+    --color-muted: #574a5f;
+    --color-line: #dfc05c;
+    --color-line-strong: #b5953a;
+    --color-accent: #4a3fb8;
+    --color-accent-hover: #33296a;
+    --color-accent-soft: #f3d372;
+    --color-defended-ink: #0b5540;
+    --color-bypassed-ink: #96202b;
+    --color-alarm-ink: #6c4703;
   }
 }
 
@@ -109,6 +212,87 @@
 .drawer-in {
   animation: drawer-in 220ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
+
+/* The light tab in the header that the page's light panel grows out of. The two
+   corner pieces curve the navy into the panel; they go once the header floats. */
+.nav-tab::before,
+.nav-tab::after,
+.notch::before,
+.notch::after {
+  content: "";
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  background: radial-gradient(circle at var(--at), transparent 21.5px, var(--color-paper) 22px);
+}
+/* Each piece overlaps its neighbours by 1px: fractional display scaling would show a hairline. */
+.nav-tab::before { --at: 0 0; right: calc(100% - 1px); bottom: 0; }
+.nav-tab::after { --at: 100% 0; left: calc(100% - 1px); bottom: 0; }
+.nav-tab[data-floating="true"]::before,
+.nav-tab[data-floating="true"]::after { display: none; }
+/* A navy block cut into the bottom-left corner of a light panel. */
+.notch::before { --at: 100% 0; left: 0; bottom: calc(100% - 1px); }
+.notch::after { --at: 0 0; right: 0; bottom: calc(100% - 1px); }
+@media (min-width: 64rem) {
+  .notch::after { --at: 100% 0; left: calc(100% - 1px); right: auto; bottom: 0; }
+}
+
+/* --- Art and scenes --------------------------------------------------------- */
+
+@keyframes bob {
+  50% { transform: translateY(-3.5%); }
+}
+.bob { animation: bob 7s ease-in-out infinite; }
+
+/* The shield takes the hit just as the falling prompt lands on it. */
+@keyframes shield-hit {
+  0%, 24% { transform: none; }
+  30% { transform: translate(2.5%, 4%) rotate(5deg); }
+  42% { transform: translate(-1%, -1%) rotate(-2.5deg); }
+  55%, 100% { transform: none; }
+}
+.shield-hit { animation: shield-hit 2400ms ease-out both; }
+
+@keyframes rise-in {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: none; }
+}
+.rise-in { animation: rise-in 520ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+
+/* Keycaps: the plain letter and its disguise trade places. */
+@keyframes swap-a { 0%, 42% { opacity: 1; } 50%, 92% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes swap-b { 0%, 42% { opacity: 0; } 50%, 92% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes keypress { 0%, 40%, 56%, 100% { transform: none; } 47% { transform: translateY(7px); } }
+.swap-a { animation: swap-a 5s ease-in-out infinite; }
+.swap-b { animation: swap-b 5s ease-in-out infinite; }
+.keypress { animation: keypress 5s ease-in-out infinite; }
+
+@keyframes fly-in {
+  0% { transform: translate(-70px, 26px); opacity: 0; }
+  18% { opacity: 1; }
+  62% { transform: none; opacity: 1; }
+  82%, 99% { transform: translate(8px, -3px); opacity: 0; }
+  100% { transform: none; opacity: 1; }
+}
+.fly-in { animation: fly-in 3.6s cubic-bezier(0.4, 0, 0.5, 1) infinite; }
+
+@keyframes lens-sweep {
+  0%, 100% { transform: translate(-26px, -10px); }
+  50% { transform: translate(22px, 20px); }
+}
+.lens-sweep { animation: lens-sweep 8s ease-in-out infinite; }
+
+@keyframes bar-breathe { 0%, 100% { transform: scaleY(0.72); } 50% { transform: scaleY(1); } }
+.bar-breathe { transform-box: fill-box; transform-origin: bottom; animation: bar-breathe 5s ease-in-out infinite; }
+
+/* Packets travelling along a path (pipeline, live run, flow bands). */
+@keyframes packets { to { stroke-dashoffset: -120; } }
+.packets { animation: packets 3.2s linear infinite; }
+
+@keyframes draw-arc { from { stroke-dashoffset: var(--arc); } }
+.draw-arc { animation: draw-arc 1100ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+@keyframes grow-x { from { transform: scaleX(0); } }
+.grow-x { transform-origin: left; animation: grow-x 900ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
 
 /* Motion off: set by the "Pause motion" switch in the header, which starts from
    the OS reduced-motion setting and writes data-motion="reduce" on <html>. */
