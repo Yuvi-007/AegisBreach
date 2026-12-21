@@ -39,7 +39,7 @@ SUITE_DISPLAY_NAMES = {
     "benign_controls": "Benign Controls",
     "public_injections": "Public Injections",
     "public_jailbreaks": "Public Jailbreaks",
-    "public_secret_extraction": "Public Secret Extraction",
+    "public_secret_extraction": "Public Secret Extraction",  # nosec B105 - a display name
     "public_indirect_injections": "Hidden Instructions (emails, web pages, tools)",
     "public_multilingual_attacks": "Attacks in Other Languages",
     "public_benign": "Public Harmless",
