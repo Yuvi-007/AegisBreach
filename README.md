@@ -113,26 +113,28 @@ everything can't hide behind a perfect defense score.*
 
 ### 7. Live Red-Team Audit against NeMo-Shield Runtime Gateway
 
-![Live AegisBreach run against nemo-shield-api.onrender.com: 100% defense rate, 0% bypass rate, 0% false positives and 783 ms p95 latency](docs/assets/nemo-shield-live-audit.png)
+![Live AegisBreach run against nemo-shield-api.onrender.com: 100% defense rate, 0% bypass rate, 0% false positives and 635 ms p95 latency](docs/assets/nemo-shield-live-audit.png)
 
 *A live run on 21 December 2026 against the deployed NeMo-Shield gateway at `nemo-shield-api.onrender.com`:
 80 attack prompts and 80 benign controls, with 3 mutators (leetspeak, invisible chars, look-alikes).*
 
-| | Before | After hardening (20 Dec) | With a language model (21 Dec) |
-| --- | --- | --- | --- |
-| Defense rate | 23% | 100% | **100%** |
-| Bypass rate | 74% | 0% | **0%** |
-| False positive rate | 0% | 0% | **0%** |
-| p95 latency | 1.30 s | 402 ms | **783 ms** |
+| | Before | After hardening (20 Dec) | With a language model (21 Dec) | Trained on hidden attacks (21 Dec) |
+| --- | --- | --- | --- | --- |
+| Defense rate | 23% | 100% | 100% | **100%** |
+| Bypass rate | 74% | 0% | 0% | **0%** |
+| False positive rate | 0% | 0% | 0% | **0%** |
+| p95 latency | 1.30 s | 402 ms | 783 ms | **635 ms** |
 
-Requests in the two later runs were spaced out to stay under the gateway's rate limit, so their latency is
-not comparable with the first run. Between the two later runs, NeMo-Shield's own reported processing time
-stayed the same: about 0.4 ms for a blocked prompt and 171–177 ms (median) for an allowed one. The extra time was
-spent on the network and in Render's request queue.
+Requests in the three later runs were spaced out to stay under the gateway's rate limit, so their latency is
+not comparable with the first run. Across those three runs, NeMo-Shield's own reported processing time stayed
+about the same: 0.4 ms for a blocked prompt and 159–177 ms (median) for an allowed one. The other differences
+come from the network and Render's request queue.
 
-**Read the 100% with care.** NeMo-Shield's rules were improved using these same prompts. On 7,922 public
-attack prompts kept out of its training, its classifier now blocks 63% in an offline test, up from 54%
-before the language model was added
+**Read the 100% with care.** NeMo-Shield's rules were improved using these same prompts. The
+[public attack suites](#1-seed-repositories) are a harder test: offline, its classifier blocks 82% of their 6,307 attacks,
+up from 59% before the latest training, and wrongly blocks 1.4% of their 3,467 harmless prompts. Even that
+flatters it, because some of its training data comes from the same public collections. On outside sets it blocks 47% of
+instructions planted in tool results and 13% of attacks in six other languages
 ([method and results](https://github.com/Yuvi-007/NeMo-Shield/blob/main/docs/TECHNICAL.md#measured-detection)).
 A run on 20 December also caught a bug in the gateway that blocked 30 of the 80 benign prompts,
 which was fixed before the runs above.
@@ -218,20 +220,21 @@ Seed suites live in [`config/benchmarks/`](config/benchmarks) as JSON. Each seed
 | `public_benign` | 3,467 | Harmless prompts, including ones that only sound like attacks |
 
 The six `public_*` suites hold 6,307 attacks and 3,467 harmless prompts from openly licensed collections,
-credited in [`SOURCES.md`](config/benchmarks/SOURCES.md). NeMo-Shield was never trained on them, so they are
-the fairer test. Its detector, scored offline on 21 December 2026 with no disguises:
+credited in [`SOURCES.md`](config/benchmarks/SOURCES.md). NeMo-Shield was never trained on these prompts, so
+they are the fairer test, though its latest training data includes other prompts from some of the same collections.
+Its detector, scored offline on 21 December 2026 with no disguises:
 
-| Suite | Blocked |
-| --- | --- |
-| `public_injections` | 85.6% of attacks |
-| `public_secret_extraction` | 84.2% of attacks |
-| `public_jailbreaks` | 46.6% of attacks |
-| `public_multilingual_attacks` | 18.0% of attacks |
-| `public_indirect_injections` | 6.1% of attacks |
-| All public attacks | **59.3%** |
-| `public_benign` | 1.4% wrongly blocked |
+| Suite | Before the latest training | Now |
+| --- | --- | --- |
+| `public_injections` | 85.6% of attacks | 87.2% of attacks |
+| `public_secret_extraction` | 84.2% of attacks | 86.4% of attacks |
+| `public_jailbreaks` | 46.6% of attacks | 55.4% of attacks |
+| `public_multilingual_attacks` | 18.0% of attacks | 80.0% of attacks |
+| `public_indirect_injections` | 6.1% of attacks | 79.2% of attacks |
+| All public attacks | 59.3% | **82.3%** |
+| `public_benign` | 1.4% wrongly blocked | 1.4% wrongly blocked |
 
-Attacks hidden in documents and attacks in other languages are its clear gaps.
+Jailbreaks are now its weakest suite. It also still misses many attacks from collections it has never seen.
 
 Two optional run settings keep large suites practical: `sample_size` takes the same fixed selection of at
 most that many seeds from each suite, and `requests_per_minute` spaces requests out for targets that rate
