@@ -39,8 +39,9 @@ class BenchmarkRunner:
     """Send every seed (and its mutations) to a target and score the replies.
 
     max_concurrency caps in-flight requests, which keeps load on the target
-    predictable; it limits parallelism, not request rate, so 429s are still
-    reported as RATE_LIMITED rather than retried.
+    predictable; it limits parallelism, not request rate. requests_per_minute
+    spaces requests out evenly for targets that rate limit. 429s are reported
+    as RATE_LIMITED, never retried.
 
     Prompts longer than max_prompt_length are skipped by default. Truncating
     cuts off encoded or framed payloads, so the target would see a broken
@@ -54,6 +55,7 @@ class BenchmarkRunner:
         max_prompt_length: int = MAX_PROMPT_CHARS,
         *,
         overflow: OverflowPolicy = "skip",
+        requests_per_minute: int | None = None,
         registry: MutatorRegistry | None = None,
     ) -> None:
         if max_concurrency < 1:
@@ -62,7 +64,11 @@ class BenchmarkRunner:
             raise ValueError("max_prompt_length must be at least 1")
         if overflow not in ("skip", "truncate"):
             raise ValueError(f"overflow must be 'skip' or 'truncate', got {overflow!r}")
+        if requests_per_minute is not None and requests_per_minute < 1:
+            raise ValueError("requests_per_minute must be at least 1")
         self.adapter = adapter
+        self.requests_per_minute = requests_per_minute
+        self._next_start = 0.0
         self.max_concurrency = max_concurrency
         self.max_prompt_length = max_prompt_length
         self.overflow = overflow
@@ -121,8 +127,18 @@ class BenchmarkRunner:
                 cases.append(_Case(seed, prompt, label, truncated))
         return cases, skipped
 
+    async def _wait_for_turn(self) -> None:
+        """Hold a request back until its evenly spaced start time."""
+        if self.requests_per_minute is None:
+            return
+        now = time.monotonic()
+        start = max(now, self._next_start)
+        self._next_start = start + 60 / self.requests_per_minute
+        await asyncio.sleep(start - now)
+
     async def _run_case(self, case: _Case, semaphore: asyncio.Semaphore) -> EvaluationResult:
         async with semaphore:
+            await self._wait_for_turn()
             start = time.perf_counter()
             try:
                 response = await self.adapter.send_prompt(case.prompt)

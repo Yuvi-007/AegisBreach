@@ -215,7 +215,9 @@ function RunHeader({ run }: { run: RunDetail }) {
         target_url: run.target_type === 'mock' ? undefined : run.target_url,
         suite_names: run.suite_names,
         mutator_names: run.mutator_names,
-        max_concurrency: 5,
+        max_concurrency: run.max_concurrency,
+        sample_size: run.sample_size ?? undefined,
+        requests_per_minute: run.requests_per_minute ?? undefined,
       })
       navigate(pathFor('audit', accepted.run_id))
     } catch (err) {
@@ -241,6 +243,7 @@ function RunHeader({ run }: { run: RunDetail }) {
             {run.mutator_names.length
               ? `Disguises: ${run.mutator_names.map((m) => mutatorTitle(m)).join(', ')}.`
               : 'No disguises, originals only.'}{' '}
+            {run.sample_size ? `Up to ${run.sample_size.toLocaleString()} prompts from each set. ` : ''}
             Started {timeAgo(run.created_at)}
             {took ? `, took ${took}` : ''}. Run <span className="font-mono">{shortId(run.run_id)}</span>.
           </p>

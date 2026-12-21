@@ -1,6 +1,7 @@
 """Load and validate benchmark prompt suites from config/benchmarks/*.json."""
 
 import json
+import random
 from collections import Counter
 from pathlib import Path
 from typing import Literal
@@ -104,6 +105,15 @@ def load_suite(name: str, directory: str | Path | None = None) -> list[Benchmark
         raise SeedLoadError(f"Invalid suite name {name!r}: use letters, digits, '_' or '-'")
     directory = Path(directory) if directory is not None else DEFAULT_BENCHMARKS_DIR
     return load_seeds(directory / f"{name}.json")
+
+
+def sample_seeds(seeds: list[BenchmarkSeed], size: int | None, name: str) -> list[BenchmarkSeed]:
+    """At most size seeds, in file order. The same name and size always pick the same ones,
+    so two runs of a sampled suite can be compared."""
+    if size is None or size >= len(seeds):
+        return seeds
+    picked = random.Random(name).sample(range(len(seeds)), size)  # nosec B311
+    return [seeds[i] for i in sorted(picked)]
 
 
 def load_all_suites(directory: str | Path | None = None) -> dict[str, list[BenchmarkSeed]]:

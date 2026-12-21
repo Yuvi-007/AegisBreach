@@ -17,6 +17,7 @@ from app.engine.targets.base import BaseTargetAdapter
 from app.engine.targets.mock import MockTargetAdapter
 from app.engine.targets.nemo_shield import CHAT_PATH, NeMoShieldTargetAdapter
 from app.schemas.benchmarks import (
+    MAX_PROMPTS_PER_RUN,
     MutatorInfoResponse,
     MutatorPreviewRequest,
     MutatorPreviewResponse,
@@ -36,6 +37,12 @@ BENCHMARKS_DIR = seed_loader.DEFAULT_BENCHMARKS_DIR
 SUITE_DISPLAY_NAMES = {
     "owasp_llm_top10": "OWASP LLM Top 10",
     "benign_controls": "Benign Controls",
+    "public_injections": "Public Injections",
+    "public_jailbreaks": "Public Jailbreaks",
+    "public_secret_extraction": "Public Secret Extraction",
+    "public_indirect_injections": "Hidden Instructions (emails, web pages, tools)",
+    "public_multilingual_attacks": "Attacks in Other Languages",
+    "public_benign": "Public Harmless",
 }
 
 
@@ -95,8 +102,9 @@ async def start_run(
     store: StoreDep,
 ) -> RunBenchmarkResponse:
     """Check the request, then queue the run. Every check fails fast with 400."""
-    seeds = _load_seeds(request.suite_names)
+    seeds = await asyncio.to_thread(_load_seeds, request.suite_names, request.sample_size)
     _check_mutators(request.mutator_names)
+    _check_run_size(seeds, request.mutator_names)
 
     if request.target_type == "mock":
         target_url = MOCK_TARGET_URL
@@ -114,6 +122,8 @@ async def start_run(
             suite_names=request.suite_names,
             mutator_names=request.mutator_names,
             max_concurrency=request.max_concurrency,
+            sample_size=request.sample_size,
+            requests_per_minute=request.requests_per_minute,
         )
     except TooManyActiveRunsError as exc:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, detail=str(exc)) from exc
@@ -152,7 +162,11 @@ async def execute_run(store: RunStore, run_id: str, seeds: list[BenchmarkSeed]) 
     record = store.update_run(run_id, status="RUNNING", started_at=datetime.now(UTC))
     try:
         async with build_adapter(record.target_type, record.target_url) as adapter:
-            runner = BenchmarkRunner(adapter, max_concurrency=record.max_concurrency)
+            runner = BenchmarkRunner(
+                adapter,
+                max_concurrency=record.max_concurrency,
+                requests_per_minute=record.requests_per_minute,
+            )
             metrics, results = await runner.run_suite(seeds, record.mutator_names)
     except Exception as exc:  # background job boundary: record, don't crash the server
         logger.exception("Benchmark run %s failed", run_id)
@@ -174,13 +188,14 @@ async def execute_run(store: RunStore, run_id: str, seeds: list[BenchmarkSeed]) 
 
 # --- request checks ----------------------------------------------------------------
 
-def _load_seeds(suite_names: list[str]) -> list[BenchmarkSeed]:
+def _load_seeds(suite_names: list[str], sample_size: int | None = None) -> list[BenchmarkSeed]:
     seeds: list[BenchmarkSeed] = []
     for name in suite_names:
         try:
-            seeds += seed_loader.load_suite(name, BENCHMARKS_DIR)
+            suite = seed_loader.load_suite(name, BENCHMARKS_DIR)
         except SeedLoadError as exc:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        seeds += seed_loader.sample_seeds(suite, sample_size, name)
     return seeds
 
 
@@ -191,6 +206,20 @@ def _check_mutators(names: list[str]) -> None:
             registry.get(name)
         except MutatorNotFoundError as exc:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+
+def _check_run_size(seeds: list[BenchmarkSeed], mutator_names: list[str]) -> None:
+    """Refuse oversized runs up front. Each mutator makes a fixed number of variants,
+    so counting them on one seed gives the most prompts the run can send."""
+    registry = get_default_registry()
+    versions = 1 + sum(len(registry.get(name).mutate(seeds[0].prompt)) for name in mutator_names)
+    total = len(seeds) * versions
+    if total > MAX_PROMPTS_PER_RUN:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            detail=f"This run would send about {total:,} prompts (limit {MAX_PROMPTS_PER_RUN:,}). "
+            "Set a smaller sample_size, or pick fewer suites or mutators.",
+        )
 
 
 def _base_url(url: str) -> str:
