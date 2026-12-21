@@ -1,6 +1,7 @@
 """Tests for target adapters (Module 3)."""
 
 import asyncio
+import gzip
 import json
 import os
 import time
@@ -25,7 +26,9 @@ from app.engine.targets.nemo_shield import (
     CHAT_PATH,
     DEFAULT_BASE_URL,
     DEFAULT_TIMEOUT,
+    MAX_RESPONSE_BYTES,
     NeMoShieldTargetAdapter,
+    ResponseTooLargeError,
 )
 
 BASE = "https://shield.example"
@@ -234,6 +237,24 @@ def test_nemo_builds_target_url(base_url, expected):
 def test_nemo_rejects_bad_base_urls(base_url):
     with pytest.raises(ValueError):
         NeMoShieldTargetAdapter(base_url, client=httpx.AsyncClient())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("compressed", [False, True])
+async def test_nemo_stops_reading_an_oversized_reply(compressed):
+    """A hostile target can't fill memory, not even with a tiny reply that expands."""
+    body = b"x" * (MAX_RESPONSE_BYTES * 4)
+    headers = {"content-encoding": "gzip"} if compressed else {}
+    content = gzip.compress(body) if compressed else body
+    with pytest.raises(ResponseTooLargeError):
+        await send_with(lambda r: httpx.Response(200, headers=headers, content=content))
+
+
+@pytest.mark.asyncio
+async def test_nemo_reads_a_compressed_reply():
+    content = gzip.compress(json.dumps(chat_response("INPUT_BLOCKED", "caf\u00e9")).encode())
+    result = await send_with(lambda r: httpx.Response(200, headers={"content-encoding": "gzip"}, content=content))
+    assert result.is_blocked and result.metadata["reply"] == "caf\u00e9"
 
 
 # --- NeMoShieldTargetAdapter: response parsing ------------------------------------

@@ -38,6 +38,7 @@ def fake_dns(monkeypatch):
         "127.0.0.1", "::1",                                  # loopback
         "10.0.0.1", "192.168.1.1", "172.16.0.1", "fc00::1",  # private
         "169.254.169.254",                                   # cloud metadata
+        "168.63.129.16",                                     # Azure platform service
         "169.254.1.1", "fe80::1",                            # link-local
         "224.0.0.1", "ff02::1",                              # multicast
         "240.0.0.1",                                         # reserved

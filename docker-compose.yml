@@ -3,7 +3,8 @@ services:
     build: .
     image: aegisbreach:latest
     ports:
-      - "8000:8000"
+      # This machine only: the API speaks plain HTTP, so on a network it needs an HTTPS proxy in front.
+      - "127.0.0.1:8000:8000"
     # Values come from the shell or from .env next to this file.
     environment:
       AEGIS_API_KEY: ${AEGIS_API_KEY:?Set AEGIS_API_KEY in .env or your shell}
@@ -15,6 +16,8 @@ services:
     read_only: true
     tmpfs:
       - /tmp
+    cap_drop:
+      - ALL
     security_opt:
       - no-new-privileges:true
     restart: unless-stopped

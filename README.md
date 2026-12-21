@@ -5,7 +5,7 @@
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-7-3178C6?logo=typescript&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-539%20passed-brightgreen)
+![Tests](https://img.shields.io/badge/tests-554%20passed-brightgreen)
 ![Coverage](https://img.shields.io/badge/coverage-100%25-brightgreen)
 ![Ruff](https://img.shields.io/badge/ruff-passing-brightgreen)
 ![Bandit](https://img.shields.io/badge/bandit-0%2F0%2F0-brightgreen)
@@ -326,7 +326,7 @@ away. The choice is remembered in the browser.
 Every page handles loading, empty, offline, and missing-key states. The **Pause motion** button in the header
 turns animations off and starts from the system's reduced-motion setting.
 
-The API key is entered in the header dialog and stored only in the browser. In development, Vite proxies
+The API key is entered in the header dialog, kept in that browser tab only, and forgotten when the tab closes. In development, Vite proxies
 `/api`, `/docs` and `/openapi.json` to the backend, so no CORS setup is needed. In production the backend serves the built app itself
 (see [Run with Docker](#run-with-docker)), so the UI and API share one origin.
 
@@ -374,6 +374,8 @@ is zero. p95 latency uses the **nearest-rank** method. The same results always p
 | Limit | Value |
 | --- | --- |
 | Prompt length | 2,000 chars |
+| Request body | 64 KiB, checked before the API key |
+| Target reply | 256 KiB after decompression |
 | Concurrency per run | 1–20 (default 5) |
 | Suites / mutators per request | 20 each |
 | Target URL length | 2,048 chars |
@@ -383,7 +385,7 @@ is zero. p95 latency uses the **nearest-rank** method. The same results always p
 
 ### Full Test Coverage
 
-- **539 tests passing**, **100% line coverage** across the backend (`backend/app`, 1082 statements).
+- **554 tests passing**, **100% line coverage** across the backend (`backend/app`, 1150 statements).
 - **Ruff:** all checks pass.
 - **Bandit:** zero findings at any severity (low, medium, or high) in `backend/app`.
 
@@ -428,7 +430,7 @@ uvicorn app.main:app --app-dir backend --reload --env-file .env
 
 </details>
 
-The API runs at **http://127.0.0.1:8000**, with interactive docs at **http://127.0.0.1:8000/docs**.
+The API runs at **http://127.0.0.1:8000**, with interactive docs at **http://127.0.0.1:8000/docs** when `.env` has `AEGIS_ENV=development`.
 
 ### 2. Frontend Setup
 
@@ -459,8 +461,8 @@ Copy-Item .env.example .env   # then set a real AEGIS_API_KEY in .env
 docker compose up --build
 ```
 
-Open **http://localhost:8000** and enter the same API key in the header dialog. API docs are at
-**http://localhost:8000/docs**.
+Open **http://localhost:8000** and enter the same API key in the header dialog. The API docs
+are hidden unless `AEGIS_ENV=development`.
 
 How the image is built ([`Dockerfile`](Dockerfile)):
 
@@ -471,7 +473,8 @@ How the image is built ([`Dockerfile`](Dockerfile)):
 
 [`docker-compose.yml`](docker-compose.yml) passes `AEGIS_API_KEY` (required; compose stops with an error if it
 is missing), `AEGIS_ENV`, `AEGIS_LIVE_TESTS`, and `AEGIS_CORS_ORIGINS` from your shell or `.env`. The container runs
-with a read-only filesystem and `no-new-privileges`. `.env` is never copied into the image.
+with a read-only filesystem, no Linux capabilities and `no-new-privileges`, and only this machine can reach it. To
+serve other machines, put an HTTPS proxy in front. `.env` is never copied into the image.
 
 When `backend/app/static/index.html` exists, FastAPI serves the dashboard from `/`. Unknown paths such as
 `/runs/<id>` return the app's `index.html`, but anything under `/api`, `/docs`, `/redoc`, or `/openapi.json`
@@ -485,8 +488,8 @@ keeps its normal response, so a mistyped API URL still gets a JSON `404`.
 
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |
-| `AEGIS_API_KEY` | Yes | none | Shared secret clients send in `X-API-Key`. Generate one with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. The `.env.example` placeholder is rejected. |
-| `AEGIS_ENV` | No | unset (treated as production) | Set to `development` to allow unauthenticated requests, **but only while `AEGIS_API_KEY` is empty**. Any other value keeps protected routes locked until a real key is set. |
+| `AEGIS_API_KEY` | Yes | none | Shared secret clients send in `X-API-Key`. Generate one with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Keys under 24 characters and the `.env.example` placeholder are rejected. |
+| `AEGIS_ENV` | No | unset (treated as production) | Set to `development` to publish `/docs`, and to allow unauthenticated requests **but only while `AEGIS_API_KEY` is empty**. Any other value keeps protected routes locked until a real key is set. |
 | `AEGIS_CORS_ORIGINS` | No | `localhost`/`127.0.0.1` on ports `5173` and `3000` | Comma-separated browser origins allowed to call the API. |
 | `AEGIS_LIVE_TESTS` | No | unset | Set to `1` to also run the live tests that call the deployed NeMo-Shield service. Off by default so the suite runs offline. |
 | `AEGIS_STATIC_DIR` | No | `backend/app/static` | Folder holding a built frontend (`index.html`) to serve from `/`. If there is no `index.html`, `/` returns service info as JSON. |
@@ -563,7 +566,7 @@ npm run build
 
 | Gate | Result |
 | --- | --- |
-| pytest | 539 passed; live tests skip unless `AEGIS_LIVE_TESTS=1` or without network |
+| pytest | 554 passed; live tests skip unless `AEGIS_LIVE_TESTS=1` or without network |
 | Coverage | 100% of `backend/app` |
 | Ruff | All checks passed |
 | Bandit | 0 low / 0 medium / 0 high |
@@ -580,6 +583,7 @@ AegisBreach/
 │   │   ├── main.py                  # App factory, CORS, auth warnings, frontend serving
 │   │   ├── api/v1/                  # Router + endpoints (health, benchmarks)
 │   │   ├── core/
+│   │   │   ├── http.py              # Protection headers, request size limit
 │   │   │   ├── security.py          # Anti-SSRF, DNS pinning, API key auth
 │   │   │   └── store.py             # In-memory run store
 │   │   ├── engine/

@@ -39,6 +39,11 @@ jobs:
       - name: Bandit
         run: bandit -r backend/app
 
+      - name: Known vulnerabilities in Python packages
+        run: |
+          python -m pip install pip-audit
+          pip-audit -r requirements-dev.txt
+
       - name: Pytest (100% coverage required)
         run: python -m pytest --cov=app --cov-report=term-missing --cov-fail-under=100
 
@@ -60,6 +65,9 @@ jobs:
 
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
+
+      - name: Known vulnerabilities in npm packages
+        run: npm audit --audit-level=high
 
       - name: Lint
         run: npm run lint
@@ -96,7 +104,7 @@ jobs:
           echo "SMOKE_KEY=$key" >> "$GITHUB_ENV"
           docker run -d --name aegis -p 8000:8000 \
             -e AEGIS_API_KEY="$key" \
-            --read-only --tmpfs /tmp \
+            --read-only --tmpfs /tmp --cap-drop ALL \
             --security-opt no-new-privileges:true \
             aegisbreach:ci
           for _ in $(seq 1 30); do
@@ -137,7 +145,7 @@ jobs:
           expect "GET /api/v1/mutators (no key)" "$(status "$base/api/v1/mutators")" 401
           expect "GET /api/v1/mutators (key)"    "$(status -H "X-API-Key: $SMOKE_KEY" "$base/api/v1/mutators")" 200
           expect "GET /api/v1/nope"              "$(status "$base/api/v1/nope")" 404
-          expect "GET /docs"                     "$(status "$base/docs")" 200
+          expect "GET /docs"                     "$(status "$base/docs")" 404
 
           # Seed suites were copied into the image.
           contains "$base/api/v1/health" '"owasp_llm_top10"'

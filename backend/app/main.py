@@ -20,11 +20,13 @@ from starlette.responses import Response
 from starlette.types import Scope
 
 from app.api.v1.router import api_router
+from app.core.http import BodySizeLimitMiddleware, SecurityHeadersMiddleware
 from app.core.security import (
     API_KEY_ENV,
     API_KEY_HEADER,
     auth_disabled_for_development,
     configured_api_key,
+    is_development,
 )
 
 logger = logging.getLogger(__name__)
@@ -78,7 +80,17 @@ def cors_origins() -> list[str]:
 
 
 def create_app() -> FastAPI:
-    app = FastAPI(title=API_TITLE, version=API_VERSION)
+    # The docs map every route, so they are only published in development.
+    docs = is_development()
+    app = FastAPI(
+        title=API_TITLE,
+        version=API_VERSION,
+        docs_url="/docs" if docs else None,
+        redoc_url="/redoc" if docs else None,
+        openapi_url="/openapi.json" if docs else None,
+    )
+    # Added first, so it runs inside CORS and the headers: a 413 still carries both.
+    app.add_middleware(BodySizeLimitMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=cors_origins(),
@@ -86,17 +98,19 @@ def create_app() -> FastAPI:
         allow_methods=["GET", "POST"],
         allow_headers=["Content-Type", API_KEY_HEADER],
     )
+    app.add_middleware(SecurityHeadersMiddleware)
     if auth_disabled_for_development():
         logger.warning("%s is not set and AEGIS_ENV=development: API authentication is OFF", API_KEY_ENV)
     elif configured_api_key() is None:
-        logger.warning("%s is not set: all protected API routes will return 401", API_KEY_ENV)
+        logger.warning("%s is not set or too short: all protected API routes will return 401", API_KEY_ENV)
     app.include_router(api_router, prefix="/api/v1")
 
     frontend = static_dir()
     if frontend is None:
         @app.get("/", tags=["health"])
         def root() -> dict[str, Any]:
-            return {"service": API_TITLE, "version": API_VERSION, "status": "ok", "docs": "/docs"}
+            info = {"service": API_TITLE, "version": API_VERSION, "status": "ok"}
+            return {**info, "docs": "/docs"} if docs else info
     else:
         # Mounted last, so API and docs routes registered above always win.
         app.mount("/", SPAStaticFiles(directory=frontend, html=True), name="frontend")

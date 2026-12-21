@@ -22,7 +22,14 @@ from fastapi import HTTPException, Security, status
 from fastapi.security import APIKeyHeader
 
 ALLOWED_SCHEMES = ("http", "https")
-CLOUD_METADATA_IP = ipaddress.ip_address("169.254.169.254")
+CLOUD_METADATA_IPS = frozenset(
+    {
+        ipaddress.ip_address("169.254.169.254"),
+        # Azure's internal platform service: a public-looking address that is
+        # only reachable from inside an Azure machine.
+        ipaddress.ip_address("168.63.129.16"),
+    }
+)
 DEFAULT_TIMEOUT = 10.0
 
 # Client options that must not be overridden: each one could route traffic
@@ -50,7 +57,7 @@ def is_safe_ip(ip_str: str) -> bool:
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
         ip = ip.ipv4_mapped
 
-    if ip == CLOUD_METADATA_IP:
+    if ip in CLOUD_METADATA_IPS:
         return False
 
     if (
@@ -223,6 +230,8 @@ ENVIRONMENT_ENV = "AEGIS_ENV"
 # The value shipped in .env.example. Treated as "no key configured" so a copied,
 # unedited example file can't become a publicly known key.
 PLACEHOLDER_API_KEY = "your-secure-key-here"
+# Shorter keys can be guessed. The documented command generates 43 characters.
+MIN_API_KEY_LENGTH = 24
 
 _api_key_header = APIKeyHeader(
     name=API_KEY_HEADER,
@@ -232,15 +241,22 @@ _api_key_header = APIKeyHeader(
 
 
 def configured_api_key() -> str | None:
-    """The server's API key from the environment, or None if unset/placeholder."""
+    """The server's API key from the environment, or None if unset, a placeholder or too short."""
     key = os.environ.get(API_KEY_ENV, "").strip()
-    return key if key and key != PLACEHOLDER_API_KEY else None
+    return key if len(key) >= MIN_API_KEY_LENGTH and key != PLACEHOLDER_API_KEY else None
+
+
+def is_development() -> bool:
+    return os.environ.get(ENVIRONMENT_ENV, "").strip().lower() == "development"
 
 
 def auth_disabled_for_development() -> bool:
-    """True only when no key is configured and AEGIS_ENV=development."""
-    environment = os.environ.get(ENVIRONMENT_ENV, "").strip().lower()
-    return configured_api_key() is None and environment == "development"
+    """True only when AEGIS_API_KEY is empty (or the placeholder) and AEGIS_ENV=development.
+
+    A key that is set but too short keeps the API locked: whoever set it wanted it protected.
+    """
+    key = os.environ.get(API_KEY_ENV, "").strip()
+    return is_development() and key in ("", PLACEHOLDER_API_KEY)
 
 
 def verify_api_key(provided: Annotated[str | None, Security(_api_key_header)]) -> None:
