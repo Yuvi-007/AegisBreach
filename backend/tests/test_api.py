@@ -9,6 +9,11 @@ import pytest
 import pytest_asyncio
 
 from app.api.v1.endpoints import benchmarks as bench_endpoints
+from app.core.http import (
+    MAX_REQUEST_BODY_BYTES,
+    BodySizeLimitMiddleware,
+    SecurityHeadersMiddleware,
+)
 from app.core.store import RunStore, get_run_store
 from app.engine.judge.evaluator import BenchmarkMetrics, EvaluationResult
 from app.engine.targets.base import BaseTargetAdapter, TargetResponse
@@ -95,7 +100,91 @@ async def wait_for_run(client: httpx.AsyncClient, run_id: str, timeout: float = 
 async def test_root(client):
     response = await client.get("/")
     assert response.status_code == 200
-    assert response.json() == {"service": "AegisBreach API", "version": "1.0.0", "status": "ok", "docs": "/docs"}
+    assert response.json() == {"service": "AegisBreach API", "version": "1.0.0", "status": "ok"}
+
+
+# --- protection headers, docs and body limit ----------------------------------------
+
+def _client_for(application):
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=application), base_url="http://test")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("environment", [None, "production", "dev"])
+async def test_docs_are_hidden_outside_development(monkeypatch, environment):
+    if environment:
+        monkeypatch.setenv("AEGIS_ENV", environment)
+    async with _client_for(create_app()) as c:
+        for path in ("/docs", "/redoc", "/openapi.json"):
+            assert (await c.get(path)).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_docs_are_available_in_development(monkeypatch):
+    monkeypatch.setenv("AEGIS_ENV", "development")
+    async with _client_for(create_app()) as c:
+        docs = await c.get("/docs")
+        assert docs.status_code == 200
+        assert "content-security-policy" not in docs.headers  # Swagger UI comes from a CDN
+        assert (await c.get("/openapi.json")).json()["info"]["title"] == "AegisBreach API"
+        assert (await c.get("/")).json()["docs"] == "/docs"
+
+
+@pytest.mark.asyncio
+async def test_every_response_has_protection_headers(site, anon):
+    responses = [
+        await site.get("/"),
+        await site.get("/runs/abc"),
+        await site.get(f"{API}/mutators"),
+        await anon.get(f"{API}/mutators"),  # 401
+        await site.post(f"{API}/run", content=b"x" * (MAX_REQUEST_BODY_BYTES + 1)),  # 413
+    ]
+    assert [r.status_code for r in responses] == [200, 200, 200, 401, 413]
+    for response in responses:
+        policy = response.headers["content-security-policy"]
+        assert "frame-ancestors 'none'" in policy and "script-src 'self';" in policy
+        assert "unsafe" not in policy
+        assert response.headers["x-frame-options"] == "DENY"
+        assert response.headers["x-content-type-options"] == "nosniff"
+        assert response.headers["referrer-policy"] == "no-referrer"
+    assert "cache-control" not in responses[0].headers
+    assert all(r.headers["cache-control"] == "no-store" for r in responses[2:])
+
+
+@pytest.mark.asyncio
+async def test_oversized_chunked_body_is_refused_before_it_is_all_read(anon):
+    sent = 0
+
+    async def chunks():
+        nonlocal sent
+        for _ in range(100):
+            sent += 1
+            yield b"x" * 16_384
+
+    response = await anon.post(f"{API}/run", content=chunks())
+    assert response.status_code == 413
+    assert "exceeds" in response.json()["detail"]
+    assert sent < 10
+
+
+@pytest.mark.asyncio
+async def test_largest_valid_prompt_fits_the_body_limit(client):
+    body = json.dumps({"text": "\U0001f600" * 2000, "mutator_names": ["reversed_text"]})  # 12 bytes a character
+    response = await client.post(f"{API}/mutators/preview", content=body, headers={"content-type": "application/json"})
+    assert len(body) > 24_000
+    assert response.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_middleware_passes_other_connection_types_through():
+    seen = []
+
+    async def inner(scope, receive, send):
+        seen.append(scope["type"])
+
+    for middleware in (SecurityHeadersMiddleware, BodySizeLimitMiddleware):
+        await middleware(inner)({"type": "lifespan"}, None, None)
+    assert seen == ["lifespan", "lifespan"]
 
 
 # --- built frontend serving --------------------------------------------------------
@@ -170,8 +259,6 @@ async def test_api_and_docs_still_win_over_the_frontend(site):
     assert health.status_code == 200
     assert health.json()["status"] == "ok"
     assert (await site.get(f"{API}/mutators")).status_code == 200
-    assert (await site.get("/docs")).status_code == 200
-    assert (await site.get("/openapi.json")).json()["info"]["title"] == "AegisBreach API"
 
 
 @pytest.mark.asyncio
@@ -248,7 +335,7 @@ PROTECTED = [
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("path", ["/", f"{API}/health", "/docs", "/openapi.json"])
+@pytest.mark.parametrize("path", ["/", f"{API}/health"])
 async def test_public_routes_need_no_key(anon, path):
     assert (await anon.get(path)).status_code == 200
 
@@ -302,13 +389,13 @@ async def test_surrounding_whitespace_in_configured_key_is_ignored(anon, monkeyp
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("configured", ["", "   ", "your-secure-key-here"])
+@pytest.mark.parametrize("configured", ["", "   ", "your-secure-key-here", "x" * 23])
 @pytest.mark.parametrize("environment", [None, "production", "staging", "dev"])
 async def test_no_configured_key_fails_closed(anon, monkeypatch, configured, environment):
     monkeypatch.setenv("AEGIS_API_KEY", configured)
     if environment is not None:
         monkeypatch.setenv("AEGIS_ENV", environment)
-    for key in (None, "your-secure-key-here", "anything"):
+    for key in (None, "your-secure-key-here", "anything", "x" * 23):
         headers = {} if key is None else {"X-API-Key": key}
         assert (await anon.get(f"{API}/mutators", headers=headers)).status_code == 401
     assert (await anon.get(f"{API}/health")).status_code == 200
@@ -328,6 +415,14 @@ async def test_development_mode_does_not_bypass_a_configured_key(anon, monkeypat
     monkeypatch.setenv("AEGIS_ENV", "development")
     assert (await anon.get(f"{API}/mutators")).status_code == 401
     assert (await anon.get(f"{API}/mutators", headers={"X-API-Key": TEST_API_KEY})).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_development_mode_does_not_bypass_a_key_that_is_too_short(anon, monkeypatch):
+    monkeypatch.setenv("AEGIS_ENV", "development")
+    monkeypatch.setenv("AEGIS_API_KEY", "short-key")
+    for headers in ({}, {"X-API-Key": "short-key"}):
+        assert (await anon.get(f"{API}/mutators", headers=headers)).status_code == 401
 
 
 def test_openapi_documents_the_api_key_scheme():

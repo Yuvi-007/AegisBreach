@@ -16,7 +16,13 @@ const ApiKeyContext = createContext<ApiKeyState | null>(null)
 
 function readStoredKey(): string | null {
   try {
-    return window.localStorage.getItem(STORAGE_KEY)
+    // Earlier versions kept the key in localStorage for good. Move it to this tab only.
+    const old = window.localStorage.getItem(STORAGE_KEY)
+    if (old) {
+      window.sessionStorage.setItem(STORAGE_KEY, old)
+      window.localStorage.removeItem(STORAGE_KEY)
+    }
+    return window.sessionStorage.getItem(STORAGE_KEY)
   } catch {
     return null // storage disabled (private mode, policy)
   }
@@ -30,10 +36,10 @@ export function ApiKeyProvider({ children }: { children: ReactNode }) {
     const trimmed = key.trim()
     setApiKey(trimmed || null)
     try {
-      if (trimmed) window.localStorage.setItem(STORAGE_KEY, trimmed)
-      else window.localStorage.removeItem(STORAGE_KEY)
+      if (trimmed) window.sessionStorage.setItem(STORAGE_KEY, trimmed)
+      else window.sessionStorage.removeItem(STORAGE_KEY)
     } catch {
-      // Keep it in memory for this tab only.
+      // Storage disabled: keep it in memory until the page is reloaded.
     }
   }, [])
 

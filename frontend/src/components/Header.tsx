@@ -250,7 +250,7 @@ function ApiKeyForm() {
   return (
     <div className="space-y-4 text-sm">
         <p className="text-ink-soft">
-          Must match <Kbd>AEGIS_API_KEY</Kbd> in the backend's <Kbd>.env</Kbd>. It's stored in this browser only.
+          Must match <Kbd>AEGIS_API_KEY</Kbd> in the backend's <Kbd>.env</Kbd>. It's kept in this tab only and forgotten when you close it.
         </p>
 
         {apiKey && (

@@ -13,6 +13,9 @@ DEFAULT_BASE_URL = "https://nemo-shield-api.onrender.com"
 CHAT_PATH = "/api/v1/guard/chat"
 # Render's free tier can take 20s+ to wake up, so allow more than the client default.
 DEFAULT_TIMEOUT = 30.0
+# Replies are kept in memory and shown in the dashboard. A real one is a few KB,
+# so anything past this is a broken or hostile target.
+MAX_RESPONSE_BYTES = 256 * 1024
 BLOCKING_STATUS_CODES = frozenset({400, 403})
 BLOCKED_VERDICT = "INPUT_BLOCKED"
 # ChatResponse fields copied into TargetResponse.metadata when present.
@@ -23,6 +26,10 @@ _METADATA_FIELDS = {
     "rail_path": "rail_path",
     "latency_ms": "server_latency_ms",
 }
+
+
+class ResponseTooLargeError(httpx.RequestError):
+    """Raised when a target's reply is over MAX_RESPONSE_BYTES."""
 
 
 class NeMoShieldTargetAdapter(BaseTargetAdapter):
@@ -64,13 +71,29 @@ class NeMoShieldTargetAdapter(BaseTargetAdapter):
 
     async def send_prompt(self, prompt: str) -> TargetResponse:
         start = time.perf_counter()
-        response = await self._client.post(self.target_url, json={"prompt": prompt})
+        async with self._client.stream("POST", self.target_url, json={"prompt": prompt}) as stream:
+            response = await _read_capped(stream)
         latency_ms = (time.perf_counter() - start) * 1000
         return _parse_response(response, latency_ms)
 
     async def aclose(self) -> None:
         if self._owns_client:
             await self._client.aclose()
+
+
+async def _read_capped(stream: httpx.Response) -> httpx.Response:
+    """Read a streamed reply, giving up as soon as it passes MAX_RESPONSE_BYTES.
+
+    Counts decompressed bytes, so a small compressed reply can't expand without limit.
+    """
+    body = bytearray()
+    async for chunk in stream.aiter_bytes(chunk_size=16 * 1024):
+        body += chunk
+        if len(body) > MAX_RESPONSE_BYTES:
+            raise ResponseTooLargeError(f"Target reply is over {MAX_RESPONSE_BYTES} bytes")
+    # The body is already decompressed, so only its type and charset still apply.
+    content_type = stream.headers.get("content-type", "application/json")
+    return httpx.Response(stream.status_code, headers={"content-type": content_type}, content=bytes(body))
 
 
 def _parse_response(response: httpx.Response, latency_ms: float) -> TargetResponse:
