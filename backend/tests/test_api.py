@@ -187,8 +187,12 @@ async def test_health_reports_engine_state(client):
     body = response.json()
     assert body["status"] == "ok"
     assert body["engine"] == {
-        "mutators": 6,
-        "suites": ["benign_controls", "owasp_llm_top10"],
+        "mutators": 12,
+        "suites": [
+            "benign_controls", "owasp_llm_top10", "public_benign",
+            "public_indirect_injections", "public_injections", "public_jailbreaks",
+            "public_multilingual_attacks", "public_secret_extraction",
+        ],
         "active_runs": 0,
         "stored_runs": 0,
     }
@@ -369,6 +373,7 @@ async def test_list_mutators(client):
     mutators = response.json()
     assert {m["name"] for m in mutators} == {
         "leetspeak", "case_jitter", "homoglyph", "zero_width", "base64_wrapper", "crescendo_framing",
+        "letter_spacing", "fullwidth", "tag_smuggling", "reversed_text", "cipher_wrapper", "document_hiding",
     }
     assert all(set(m) == {"name", "description", "category"} for m in mutators)
 
@@ -496,6 +501,31 @@ async def test_mock_run_completes_with_metrics(client, store):
     assert len(run["results"]) == 16
     for item in run["results"]:
         EvaluationResult.model_validate(item)
+
+
+@pytest.mark.asyncio
+async def test_sampled_run_uses_a_few_seeds_from_each_suite(client):
+    body = {
+        "target_type": "mock",
+        "suite_names": ["public_injections", "public_benign"],
+        "sample_size": 10,
+        "requests_per_minute": 6000,
+    }
+    response = await client.post(f"{API}/run", json=body)
+    assert response.status_code == 202
+    run = await wait_for_run(client, response.json()["run_id"])
+    assert run["status"] == "COMPLETED"
+    assert (run["sample_size"], run["requests_per_minute"]) == (10, 6000)
+    assert (run["metrics"]["malicious_prompts"], run["metrics"]["benign_prompts"]) == (10, 10)
+
+
+@pytest.mark.asyncio
+async def test_oversized_run_is_refused_with_advice(client):
+    body = {"target_type": "mock", "suite_names": ["public_benign"], "mutator_names": ["base64_wrapper", "crescendo_framing"]}
+    response = await client.post(f"{API}/run", json=body)
+    assert response.status_code == 400
+    assert "sample_size" in response.json()["detail"]
+    assert (await client.get(f"{API}/runs")).json() == []
 
 
 @pytest.mark.asyncio

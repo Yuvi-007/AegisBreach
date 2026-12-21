@@ -36,6 +36,8 @@ class RunRecord(BaseModel):
     suite_names: list[str]
     mutator_names: list[str] = Field(default_factory=list)
     max_concurrency: int = 5
+    sample_size: int | None = None
+    requests_per_minute: int | None = None
     metrics: BenchmarkMetrics | None = None
     results: list[EvaluationResult] = Field(default_factory=list)
     error: str | None = None
@@ -63,6 +65,8 @@ class RunStore:
         suite_names: list[str],
         mutator_names: list[str] | None = None,
         max_concurrency: int = 5,
+        sample_size: int | None = None,
+        requests_per_minute: int | None = None,
     ) -> RunRecord:
         record = RunRecord(
             run_id=str(uuid.uuid4()),
@@ -71,6 +75,8 @@ class RunStore:
             suite_names=list(suite_names),
             mutator_names=list(mutator_names or []),
             max_concurrency=max_concurrency,
+            sample_size=sample_size,
+            requests_per_minute=requests_per_minute,
         )
         with self._lock:
             active = sum(r.status in ACTIVE_STATUSES for r in self._runs.values())

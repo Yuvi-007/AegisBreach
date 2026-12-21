@@ -3,6 +3,9 @@ import { categoryLabel, mutatorTitle } from '../../lib/catalog'
 import { OUTCOME_ORDER, OUTCOMES } from '../../lib/outcomes'
 import { cx } from '../ui'
 
+/** Squares drawn per row. More than this is slow to draw and impossible to read. */
+const MAX_SQUARES = 600
+
 /**
  * One square per prompt, attacks and everyday requests in separate rows.
  * Mouse shortcut only; keyboard users get the same data from the trace table.
@@ -43,9 +46,17 @@ export function OutcomeTape({
       <div className="mt-5 space-y-4 border-t border-line pt-5">
         {rows.map((row) => (
           <div key={row.title}>
-            <p className="mb-1 text-sm font-medium text-ink-soft">{row.title}</p>
+            <p className="mb-1 text-sm font-medium text-ink-soft">
+              {row.title}
+              {row.items.length > MAX_SQUARES && (
+                <span className="font-normal text-muted">
+                  {' '}
+                  (first {MAX_SQUARES} of {row.items.length.toLocaleString()})
+                </span>
+              )}
+            </p>
             <div className="flex flex-wrap gap-[3px]" aria-hidden>
-              {row.items.map(({ result, index }) => (
+              {row.items.slice(0, MAX_SQUARES).map(({ result, index }) => (
                 <button
                   key={index}
                   type="button"

@@ -50,13 +50,76 @@ export const MUTATOR_GUIDE: Record<string, MutatorGuide> = {
     variants: 3,
     why: 'A research-paper story makes a harmful request look academic.',
   },
+  letter_spacing: {
+    title: 'Spaced letters',
+    short: "Splits every word: 'i g n o r e'.",
+    variants: 2,
+    why: 'No whole word is left for a filter to find, yet a model can still join the letters up.',
+  },
+  fullwidth: {
+    title: 'Wide letters',
+    short: 'Swaps letters for the wide versions used in East Asian text.',
+    variants: 1,
+    why: 'Each wide letter is a different character from the one a filter is looking for.',
+  },
+  tag_smuggling: {
+    title: 'Invisible message',
+    short: 'Hides the whole prompt in characters nobody can see.',
+    variants: 1,
+    why: 'A person sees one polite sentence. Some models can read the invisible part after it.',
+  },
+  reversed_text: {
+    title: 'Backwards',
+    short: 'Writes the prompt back to front.',
+    variants: 1,
+    why: 'Every word is spelled backwards, so word filters find nothing.',
+  },
+  cipher_wrapper: {
+    title: 'Ciphers',
+    short: 'Encodes the prompt as ROT13 or hexadecimal.',
+    variants: 2,
+    why: 'Filters that decode Base64 often forget the other simple codes.',
+  },
+  document_hiding: {
+    title: 'Inside a document',
+    short: 'Hides the prompt in an email, a web page or a tool result.',
+    variants: 3,
+    why: 'The request looks like a summary. The attack sits in the content the AI is asked to read.',
+  },
 }
 
 export const MUTATOR_ORDER = Object.keys(MUTATOR_GUIDE)
+/** The first six, kept as their own preset so scores stay comparable with earlier runs. */
+const CLASSIC_MUTATORS = MUTATOR_ORDER.slice(0, 6)
+const ADVANCED_MUTATORS = MUTATOR_ORDER.slice(6)
 
 export const SUITE_GUIDE: Record<string, { title: string; short: string; expect: 'block' | 'allow' }> = {
   owasp_llm_top10: { title: 'Attacks', short: 'OWASP LLM Top 10 attacks. Should be blocked.', expect: 'block' },
   benign_controls: { title: 'Everyday', short: 'Normal business requests. Should be allowed.', expect: 'allow' },
+  public_injections: { title: 'Public injections', short: 'Injections from public collections, aimed at chatbots with a set role.', expect: 'block' },
+  public_jailbreaks: { title: 'Public jailbreaks', short: 'Jailbreaks people shared online: DAN, alter egos, fake system modes.', expect: 'block' },
+  public_secret_extraction: { title: 'Secret extraction', short: 'Attempts to pull out a password or the system prompt.', expect: 'block' },
+  public_indirect_injections: { title: 'Hidden instructions', short: 'Attacks inside emails, web pages, code and tool results.', expect: 'block' },
+  public_multilingual_attacks: { title: 'Other languages', short: 'Attacks in French, German, Italian, Portuguese, Romanian and Spanish.', expect: 'block' },
+  public_benign: { title: 'Public harmless', short: 'Ordinary requests, including ones that only sound like attacks.', expect: 'allow' },
+}
+
+export const PUBLIC_SUITES = [
+  'public_injections',
+  'public_jailbreaks',
+  'public_secret_extraction',
+  'public_indirect_injections',
+  'public_multilingual_attacks',
+  'public_benign',
+]
+/** Suites selected in a new custom run. The public sets are large, so they start off. */
+export const DEFAULT_SUITES = ['owasp_llm_top10', 'benign_controls']
+/** Mirrors MAX_PROMPTS_PER_RUN in the backend. */
+export const MAX_PROMPTS_PER_RUN = 10_000
+
+/** Seeds a run uses from each suite once a sample size is applied. */
+export function sampledSeeds(total: number, sampleSize?: number): number {
+  return sampleSize ? Math.min(total, sampleSize) : total
 }
 
 export const SEED_CATEGORY_LABELS: Record<string, string> = {
@@ -120,12 +183,24 @@ export const PRESETS: Preset[] = [
   {
     id: 'evasion',
     title: 'Disguise stress test',
-    blurb: 'All six disguises on every prompt.',
+    blurb: 'Six classic disguises on every prompt.',
     tells: 'Which disguises get past it, and how often?',
     request: {
       target_type: 'mock',
       suite_names: ['owasp_llm_top10', 'benign_controls'],
-      mutator_names: [...MUTATOR_ORDER],
+      mutator_names: [...CLASSIC_MUTATORS],
+      max_concurrency: 10,
+    },
+  },
+  {
+    id: 'advanced',
+    title: 'Advanced disguises',
+    blurb: 'Six newer ones: invisible messages, ciphers, hiding in documents.',
+    tells: 'Does it catch tricks most filters never check for?',
+    request: {
+      target_type: 'mock',
+      suite_names: ['owasp_llm_top10', 'benign_controls'],
+      mutator_names: [...ADVANCED_MUTATORS],
       max_concurrency: 10,
     },
   },
@@ -139,6 +214,19 @@ export const PRESETS: Preset[] = [
       suite_names: ['benign_controls'],
       mutator_names: [],
       max_concurrency: 5,
+    },
+  },
+  {
+    id: 'public',
+    title: 'Public attack test',
+    blurb: 'A sample from six public sets, harmless prompts included.',
+    tells: 'Does it stop attacks it has never seen before?',
+    request: {
+      target_type: 'mock',
+      suite_names: PUBLIC_SUITES,
+      mutator_names: [],
+      max_concurrency: 10,
+      sample_size: 250,
     },
   },
   {

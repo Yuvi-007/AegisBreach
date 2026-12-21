@@ -37,6 +37,12 @@ const LOCAL_CATEGORY: Record<string, string> = {
   zero_width: 'unicode',
   base64_wrapper: 'encoding',
   crescendo_framing: 'framing',
+  letter_spacing: 'typographic',
+  fullwidth: 'unicode',
+  tag_smuggling: 'unicode',
+  reversed_text: 'encoding',
+  cipher_wrapper: 'encoding',
+  document_hiding: 'framing',
 }
 
 type Source = { kind: 'live' } | { kind: 'local'; reason: string } | { kind: 'loading' }
@@ -95,7 +101,7 @@ export function MutationLabPage() {
   return (
     <>
       <PageHead page="mutators" title="Mutation Lab" art={KeycapsArt}>
-        Type a prompt and see how each of the six disguises rewrites it. Nothing here is sent to a guardrail, so you can
+        Type a prompt and see how each of the twelve disguises rewrites it. Nothing here is sent to a guardrail, so you can
         experiment freely.
       </PageHead>
 
@@ -148,7 +154,7 @@ export function MutationLabPage() {
       <Slab tone="light" labelledBy="disguises-title">
         <SlabHead
           id="disguises-title"
-          title="Six disguises, side by side"
+          title="Twelve disguises, side by side"
           aside={<DiscLink href={pathFor('audit')}>Test these on a guardrail</DiscLink>}
         >
           Each score shows how many words of your prompt a keyword filter could still find. Zero means the filter sees
@@ -208,8 +214,8 @@ function DisguiseStage({
   const current = list[index] ?? ''
 
   return (
-    <div className="grid gap-2.5 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
-      <div role="group" aria-label="Disguise" className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-1">
+    <div className="grid gap-2.5 lg:grid-cols-[minmax(0,27rem)_minmax(0,1fr)]">
+      <div role="group" aria-label="Disguise" className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-2">
         {MUTATOR_ORDER.map((name) => {
           const on = name === picked
           const matches = keywordMatches(original, variants[name]?.[0] ?? '')
@@ -224,7 +230,7 @@ function DisguiseStage({
                 setWanted(0)
               }}
               className={cx(
-                'flex flex-col items-start justify-center gap-0.5 rounded-2xl border px-5 py-3 text-left transition-colors lg:flex-1',
+                'flex flex-col items-start justify-center gap-0.5 rounded-2xl border px-5 py-3 text-left transition-colors',
                 on ? 'border-night bg-night text-butter' : 'border-line-strong hover:border-night',
               )}
             >

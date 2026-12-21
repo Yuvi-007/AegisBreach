@@ -74,6 +74,9 @@ export interface RunSummary {
   target_url: string
   suite_names: string[]
   mutator_names: string[]
+  max_concurrency: number
+  sample_size: number | null
+  requests_per_minute: number | null
   metrics: Metrics | null
   error: string | null
   created_at: string
@@ -91,6 +94,9 @@ export interface RunRequest {
   suite_names: string[]
   mutator_names: string[]
   max_concurrency: number
+  /** At most this many seeds from each suite. */
+  sample_size?: number
+  requests_per_minute?: number
 }
 
 export interface RunAccepted {

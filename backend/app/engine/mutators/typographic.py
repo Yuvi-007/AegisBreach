@@ -7,6 +7,8 @@ from app.engine.mutators.base import BaseMutator, make_rng, substitute, unique
 # Maps each byte value to its lowest bit, turning random bytes into 0/1 flips.
 _LOW_BIT = bytes(i & 1 for i in range(256))
 
+SEPARATORS = (" ", ".")
+
 LEET_MAP = {
     "a": "4", "A": "4",
     "e": "3", "E": "3",
@@ -56,3 +58,18 @@ class CaseJitterMutator(BaseMutator):
             randomized = (c.upper() if flip else c.lower() for c, flip in zip(text, coin_flips))
 
         return unique(["".join(alternating), "".join(randomized)])
+
+
+class LetterSpacingMutator(BaseMutator):
+    name = "letter_spacing"
+    description = "Puts a space or a dot between the letters of every word (i g n o r e)."
+    category = "typographic"
+
+    def mutate(self, text: str) -> list[str]:
+        """Return one variant per separator. Words stay apart by a wider gap."""
+        if not text:
+            return [text]
+        return unique(
+            "\n".join("   ".join(sep.join(word) for word in line.split()) for line in text.split("\n"))
+            for sep in SEPARATORS
+        )

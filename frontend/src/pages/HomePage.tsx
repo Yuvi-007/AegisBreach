@@ -291,7 +291,7 @@ const STAGES: {
   {
     Icon: Shuffle,
     title: 'Disguise them',
-    short: 'Up to six kinds of rewrite',
+    short: 'Up to twelve kinds of rewrite',
     body: 'Each disguise you choose rewrites every prompt. The original is always sent as well, so you can tell whether the disguise made the difference.',
     link: { href: pathFor('mutators'), label: 'See the disguises in the Mutation Lab' },
   },
@@ -399,7 +399,7 @@ const TOOLS: { page: ToolPage; title: string; question: string; body: string; Ar
     page: 'mutators',
     title: 'Mutation Lab',
     question: 'What does a disguised attack look like?',
-    body: 'Type any text and see how six disguises rewrite it. Nothing is sent to a guardrail.',
+    body: 'Type any text and see how twelve disguises rewrite it. Nothing is sent to a guardrail.',
     Art: KeycapsArt,
   },
   {

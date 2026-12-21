@@ -9,11 +9,14 @@ import { AppLink, Button, Chip, cx, LinkButton, Notice, Skeleton } from '../comp
 import { useApiKey } from '../lib/apiKey'
 import {
   DEFAULT_NEMO_URL,
+  DEFAULT_SUITES,
   estimatePrompts,
+  MAX_PROMPTS_PER_RUN,
   MUTATOR_GUIDE,
   MUTATOR_ORDER,
   type Preset,
   PRESETS,
+  sampledSeeds,
   SUITE_GUIDE,
   suiteTitle,
 } from '../lib/catalog'
@@ -125,7 +128,7 @@ function PresetRow({
   disabled: boolean
   onLaunch: () => void
 }) {
-  const seeds = preset.request.suite_names.reduce((sum, name) => sum + (seedCounts[name] ?? 0), 0)
+  const seeds = preset.request.suite_names.reduce((sum, name) => sum + sampledSeeds(seedCounts[name] ?? 0, preset.request.sample_size), 0)
   return (
     <li
       className={cx(
@@ -195,15 +198,20 @@ function CustomBuilder({
   const { mutators, suites } = catalog
   const [targetType, setTargetType] = useState<TargetType>('mock')
   const [targetUrl, setTargetUrl] = useState(DEFAULT_NEMO_URL)
-  const [suiteNames, setSuiteNames] = useState<string[]>(() => suites.map((s) => s.suite_id))
+  const [suiteNames, setSuiteNames] = useState<string[]>(() =>
+    suites.map((s) => s.suite_id).filter((id) => DEFAULT_SUITES.includes(id)),
+  )
   const [mutatorNames, setMutatorNames] = useState<string[]>([])
   const [concurrency, setConcurrency] = useState(5)
+  const [sampleSize, setSampleSize] = useState(100)
+  const [perMinute, setPerMinute] = useState(0)
 
   const orderedMutators = useMemo(() => ordered(mutators), [mutators])
   const urlError = targetType === 'nemo_shield' ? validateUrl(targetUrl) : null
-  const seeds = suites.filter((s) => suiteNames.includes(s.suite_id)).reduce((n, s) => n + s.total_seeds, 0)
+  const seeds = suites.filter((s) => suiteNames.includes(s.suite_id)).reduce((n, s) => n + sampledSeeds(s.total_seeds, sampleSize), 0)
   const estimate = estimatePrompts(seeds, mutatorNames)
-  const canLaunch = suiteNames.length > 0 && !urlError && !disabled
+  const tooMany = estimate > MAX_PROMPTS_PER_RUN
+  const canLaunch = suiteNames.length > 0 && !urlError && !tooMany && !disabled
 
   return (
     <form
@@ -216,6 +224,8 @@ function CustomBuilder({
           suite_names: suiteNames,
           mutator_names: orderedMutators.map((m) => m.name).filter((name) => mutatorNames.includes(name)),
           max_concurrency: concurrency,
+          sample_size: sampleSize || undefined,
+          requests_per_minute: perMinute || undefined,
         })
       }}
       className="border-b border-line"
@@ -276,7 +286,7 @@ function CustomBuilder({
         )}
       </Field>
 
-      <Field label="Prompt sets" hint="Use both to catch a guardrail that blocks too much.">
+      <Field label="Prompt sets" hint="Mix attacks with everyday or harmless prompts to catch a guardrail that blocks too much.">
         <PillGroup label="Prompt sets">
           {suites.map((suite) => (
             <Pill
@@ -285,11 +295,23 @@ function CustomBuilder({
               onClick={() => setSuiteNames((current) => toggle(current, suite.suite_id))}
             >
               {suiteTitle(suite.suite_id)}
-              <span className="tabular opacity-60">{suite.total_seeds}</span>
+              <span className="tabular opacity-60">{suite.total_seeds.toLocaleString()}</span>
             </Pill>
           ))}
         </PillGroup>
         <SuiteNotes suites={suites} />
+        <SelectBox
+          label="Prompts from each set"
+          value={sampleSize}
+          onChange={setSampleSize}
+          options={[
+            [50, 'Up to 50'],
+            [100, 'Up to 100'],
+            [250, 'Up to 250'],
+            [1000, 'Up to 1,000'],
+            [0, 'All of them'],
+          ]}
+        />
       </Field>
 
       <Field
@@ -323,7 +345,7 @@ function CustomBuilder({
         </PillGroup>
       </Field>
 
-      <Field label="Pace" hint="How many prompts are in flight at once. Lower it if the target starts rate limiting.">
+      <Field label="Pace" hint="How many prompts are in flight at once. If the target rate limits, set a speed limit too.">
         <div className="flex max-w-md items-center gap-4">
           <input
             id="concurrency"
@@ -337,6 +359,17 @@ function CustomBuilder({
           />
           <span className="w-28 text-sm tabular">{concurrency} at a time</span>
         </div>
+        <SelectBox
+          label="Speed limit"
+          value={perMinute}
+          onChange={setPerMinute}
+          options={[
+            [0, 'None'],
+            [30, '30 a minute'],
+            [50, '50 a minute (fits NeMo-Shield)'],
+            [300, '300 a minute'],
+          ]}
+        />
       </Field>
 
       <div className="flex flex-col gap-4 border-t border-line py-6 sm:flex-row sm:items-center">
@@ -352,6 +385,16 @@ function CustomBuilder({
               )}
               Sends about <span className="text-2xl tracking-tight text-ink tabular">{estimate.toLocaleString()}</span>{' '}
               {estimate === 1 ? 'prompt' : 'prompts'}
+              {perMinute > 0 && !tooMany && (
+                <span className="block text-sm text-muted tabular">
+                  Takes about {plural(Math.max(1, Math.ceil(estimate / perMinute)), 'minute')} at {perMinute} a minute
+                </span>
+              )}
+              {tooMany && (
+                <span className="block text-sm text-bypassed-ink">
+                  The limit is {MAX_PROMPTS_PER_RUN.toLocaleString()} in one run. Take fewer from each set, or drop a disguise.
+                </span>
+              )}
             </>
           )}
         </p>
@@ -360,6 +403,35 @@ function CustomBuilder({
         </Button>
       </div>
     </form>
+  )
+}
+
+function SelectBox({
+  label,
+  value,
+  onChange,
+  options,
+}: {
+  label: string
+  value: number
+  onChange: (value: number) => void
+  options: [number, string][]
+}) {
+  return (
+    <label className="mt-5 flex max-w-xs flex-col gap-1.5 text-sm">
+      <span className="font-medium">{label}</span>
+      <select
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="h-11 rounded-xl border border-line-strong bg-panel px-3 text-sm outline-none focus:border-lilac"
+      >
+        {options.map(([option, text]) => (
+          <option key={option} value={option}>
+            {text}
+          </option>
+        ))}
+      </select>
+    </label>
   )
 }
 

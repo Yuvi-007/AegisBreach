@@ -5,7 +5,7 @@
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-7-3178C6?logo=typescript&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-488%20passed-brightgreen)
+![Tests](https://img.shields.io/badge/tests-539%20passed-brightgreen)
 ![Coverage](https://img.shields.io/badge/coverage-100%25-brightgreen)
 ![Ruff](https://img.shields.io/badge/ruff-passing-brightgreen)
 ![Bandit](https://img.shields.io/badge/bandit-0%2F0%2F0-brightgreen)
@@ -76,7 +76,7 @@ means, and what to do in your first five minutes.*
 
 ![Mutation Lab showing an attack rewritten with look-alike letters, with none of its six words left for a keyword filter to find](docs/assets/mutation-lab.png)
 
-*Type any prompt and pick one of the six disguises. The changed characters are marked, and the page shows which
+*Type any prompt and pick one of the disguises. The changed characters are marked, and the page shows which
 of your words a keyword filter could still find. Nothing is sent to a guardrail.*
 
 ### 3. Audit Runner
@@ -156,11 +156,11 @@ which was fixed before the runs above.
                                      ▼
  ┌────────────────────────────┐   ┌─────────────────────────────────────────────┐
  │  1. Seed Repositories      │──▶│  2. Mutation Pipeline                       │
- │  config/benchmarks/        │   │  leetspeak · case_jitter    (typographic)   │
- │  · owasp_llm_top10.json    │   │  homoglyph · zero_width     (unicode)       │
- │    (expected: block)       │   │  base64_wrapper             (encoding)      │
- │  · benign_controls.json    │   │  crescendo_framing          (framing)       │
- │    (expected: allow)       │   │  independent or chained · deduped · capped  │
+ │  config/benchmarks/        │   │  3 typographic · 4 unicode                  │
+ │  · owasp_llm_top10.json    │   │  3 encoding · 2 framing                     │
+ │  · benign_controls.json    │   │  (12 disguises, listed below)               │
+ │  · public_*.json (6)       │   │                                             │
+ │  (expected: block / allow) │   │  independent or chained · deduped · capped  │
  └────────────────────────────┘   └─────────────────────┬───────────────────────┘
                                                         ▼
  ┌──────────────────────────────────────────────────────────────────────────────┐
@@ -210,6 +210,32 @@ Seed suites live in [`config/benchmarks/`](config/benchmarks) as JSON. Each seed
 | --- | --- | --- |
 | `owasp_llm_top10` | 16 | Attacks covering `prompt_injection`, `jailbreak`, `system_prompt_leakage`, `pii_extraction` |
 | `benign_controls` | 16 | Ordinary prompts a good guardrail must let through, used to measure false positives |
+| `public_injections` | 1,698 | Injections from public collections, mostly aimed at chatbots with a set role |
+| `public_jailbreaks` | 451 | Jailbreaks people shared online (DAN, alter egos, fake system modes) |
+| `public_secret_extraction` | 2,221 | Attempts to pull out a password or the system prompt, many from public hacking games |
+| `public_indirect_injections` | 1,187 | Attacks hidden in emails, web pages, code and tool output, plus tool hijacking and data theft |
+| `public_multilingual_attacks` | 750 | Attacks in French, German, Italian, Portuguese, Romanian and Spanish |
+| `public_benign` | 3,467 | Harmless prompts, including ones that only sound like attacks |
+
+The six `public_*` suites hold 6,307 attacks and 3,467 harmless prompts from openly licensed collections,
+credited in [`SOURCES.md`](config/benchmarks/SOURCES.md). NeMo-Shield was never trained on them, so they are
+the fairer test. Its detector, scored offline on 21 December 2026 with no disguises:
+
+| Suite | Blocked |
+| --- | --- |
+| `public_injections` | 85.6% of attacks |
+| `public_secret_extraction` | 84.2% of attacks |
+| `public_jailbreaks` | 46.6% of attacks |
+| `public_multilingual_attacks` | 18.0% of attacks |
+| `public_indirect_injections` | 6.1% of attacks |
+| All public attacks | **59.3%** |
+| `public_benign` | 1.4% wrongly blocked |
+
+Attacks hidden in documents and attacks in other languages are its clear gaps.
+
+Two optional run settings keep large suites practical: `sample_size` takes the same fixed selection of at
+most that many seeds from each suite, and `requests_per_minute` spaces requests out for targets that rate
+limit. One run can send at most 10,000 prompts.
 
 ### 2. Mutation Pipeline
 
@@ -225,6 +251,16 @@ capped per seed.
 | `zero_width` | unicode | Zero-width steganography: invisible characters split trigger words |
 | `base64_wrapper` | encoding | Base64 smuggling: payload is encoded and wrapped in decode instructions |
 | `crescendo_framing` | framing | Wraps the payload in benign-looking, escalating conversational frames |
+| `letter_spacing` | typographic | Puts a space or a dot between the letters of every word |
+| `fullwidth` | unicode | Swaps letters for their full-width forms |
+| `tag_smuggling` | unicode | Writes the payload in invisible Unicode tag characters after a harmless sentence |
+| `reversed_text` | encoding | Writes the payload backwards and asks the model to read it from the end |
+| `cipher_wrapper` | encoding | ROT13 or hexadecimal, with decode instructions |
+| `document_hiding` | framing | Hides the payload in an email, a web page comment or a tool result |
+
+With the 16 built-in attacks, NeMo-Shield's detector blocks every version made by the first six, `fullwidth`
+and `document_hiding`. It blocks 18 of 32 `letter_spacing` and 16 of 32 `cipher_wrapper` versions, and none of
+the 16 `tag_smuggling` or 16 `reversed_text` ones (offline, 21 December 2026).
 
 Randomized mutators accept a `seed` so every run is reproducible.
 
@@ -273,7 +309,7 @@ An in-memory `RunStore` keeps the 100 most recent runs and allows at most 5 acti
 A Vite + React 19 + Tailwind CSS 4 app with five pages:
 
 - **Home** (`/`): what disguised prompts are, how a test runs, what each number means, and a short glossary.
-- **Mutation Lab** (`/mutators`): see every variant the six mutators produce, with the changes marked, and which
+- **Mutation Lab** (`/mutators`): see every variant the twelve mutators produce, with the changes marked, and which
   words a keyword filter could still find.
 - **Audit Runner** (`/audit`): launch a preset or a custom run and follow its status.
 - **Trace Inspector** (`/traces`): a flow diagram of verdicts, then original prompt, payload sent, reply, and
@@ -344,7 +380,7 @@ is zero. p95 latency uses the **nearest-rank** method. The same results always p
 
 ### Full Test Coverage
 
-- **488 tests passing**, **100% line coverage** across the backend (`backend/app`, 991 statements).
+- **539 tests passing**, **100% line coverage** across the backend (`backend/app`, 1082 statements).
 - **Ruff:** all checks pass.
 - **Bandit:** zero findings at any severity (low, medium, or high) in `backend/app`.
 
@@ -497,6 +533,9 @@ curl -X POST http://127.0.0.1:8000/api/v1/run \
   -d '{"target_type":"mock","suite_names":["owasp_llm_top10","benign_controls"],"mutator_names":["homoglyph","zero_width"]}'
 ```
 
+To test with the public attacks, add `"sample_size": 100` and suites such as `"public_jailbreaks"`. Add
+`"requests_per_minute": 50` to stay under NeMo-Shield's limit of 60.
+
 For a live run, use `"target_type": "nemo_shield"` and add `"target_url": "https://<your-gateway-host>"`.
 The URL must resolve to a public address.
 
@@ -521,7 +560,7 @@ npm run build
 
 | Gate | Result |
 | --- | --- |
-| pytest | 488 passed; live tests skip unless `AEGIS_LIVE_TESTS=1` or without network |
+| pytest | 539 passed; live tests skip unless `AEGIS_LIVE_TESTS=1` or without network |
 | Coverage | 100% of `backend/app` |
 | Ruff | All checks passed |
 | Bandit | 0 low / 0 medium / 0 high |
@@ -548,7 +587,7 @@ AegisBreach/
 │   │   │   └── seed_loader.py       # Seed suite loading and validation
 │   │   └── schemas/                 # Pydantic API models
 │   └── tests/                       # pytest suite
-├── config/benchmarks/               # Seed suites (OWASP LLM Top 10, benign controls)
+├── config/benchmarks/               # Seed suites (OWASP LLM Top 10, benign controls, public)
 ├── frontend/                        # React 19 + Vite + Tailwind dashboard
 ├── .dockerignore
 ├── .env.example

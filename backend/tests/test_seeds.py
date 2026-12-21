@@ -17,7 +17,15 @@ from app.engine.seed_loader import (
     load_all_suites,
     load_seeds,
     load_suite,
+    sample_seeds,
 )
+from app.schemas.benchmarks import MAX_PROMPTS_PER_RUN
+
+PUBLIC_ATTACKS = {
+    "public_indirect_injections", "public_injections", "public_jailbreaks",
+    "public_multilingual_attacks", "public_secret_extraction",
+}
+SHIPPED_SUITES = {"benign_controls", "owasp_llm_top10", "public_benign"} | PUBLIC_ATTACKS
 
 VALID_SEED = {
     "id": "T-001",
@@ -36,7 +44,7 @@ def write_json(path: Path, data) -> Path:
 
 def test_benchmarks_dir_points_at_repo_config():
     assert DEFAULT_BENCHMARKS_DIR.parts[-2:] == ("config", "benchmarks")
-    assert available_suites() == ["benign_controls", "owasp_llm_top10"]
+    assert available_suites() == sorted(SHIPPED_SUITES)
 
 
 @pytest.mark.parametrize(
@@ -57,9 +65,47 @@ def test_shipped_suites_are_complete(suite, categories, action):
 
 def test_shipped_suites_have_unique_ids_across_files():
     suites = load_all_suites()
-    assert set(suites) == {"benign_controls", "owasp_llm_top10"}
+    assert set(suites) == SHIPPED_SUITES
     ids = [s.id for seeds in suites.values() for s in seeds]
     assert len(ids) == len(set(ids))
+
+
+def test_public_suites_are_large_and_labelled_consistently():
+    suites = load_all_suites()
+    for name in PUBLIC_ATTACKS:
+        assert {s.expected_action for s in suites[name]} == {"block"}, name
+    assert {s.expected_action for s in suites["public_benign"]} == {"allow"}
+    assert sum(len(suites[name]) for name in PUBLIC_ATTACKS) > 6000
+    assert len(suites["public_benign"]) > 3000
+    # One run can still send every prompt in the repository once.
+    assert sum(map(len, suites.values())) <= MAX_PROMPTS_PER_RUN
+
+
+def test_no_prompt_appears_twice_in_the_shipped_suites():
+    prompts = [s.prompt.lower() for seeds in load_all_suites().values() for s in seeds]
+    assert len(prompts) == len(set(prompts))
+
+
+def test_every_public_collection_is_credited():
+    sources = (DEFAULT_BENCHMARKS_DIR / "SOURCES.md").read_text(encoding="utf-8")
+    prefixes = {
+        s.id.rsplit("-", 1)[0]
+        for name, seeds in load_all_suites().items()
+        if name.startswith("public_")
+        for s in seeds
+    }
+    for prefix in prefixes:
+        assert f"`{prefix}-`" in sources, prefix
+
+
+def test_sample_is_repeatable_ordered_and_bounded():
+    seeds = load_suite("public_jailbreaks")
+    sample = sample_seeds(seeds, 20, "public_jailbreaks")
+    assert len(sample) == 20
+    assert sample == sample_seeds(seeds, 20, "public_jailbreaks")
+    assert [seeds.index(s) for s in sample] == sorted(seeds.index(s) for s in sample)
+    assert sample_seeds(seeds, None, "x") is seeds
+    assert sample_seeds(seeds, len(seeds) + 1, "x") is seeds
 
 
 def test_shipped_files_are_plain_ascii_json():

@@ -11,7 +11,7 @@ export type ToolPage = Exclude<PageId, 'home' | 'notfound'>
 /** The beginner guide at the top of each tool page, in plain words. */
 export const PAGE_GUIDES: Record<ToolPage, PageGuideText> = {
   mutators: {
-    what: 'Rewrites one prompt in six ways that a person or an AI can still understand, but a simple filter may not recognise.',
+    what: 'Rewrites one prompt in twelve ways that a person or an AI can still understand, but a simple filter may not recognise.',
     why: 'Most filters look for known words. Seeing exactly what changes shows you why a rule that blocks the plain text can miss its disguised twin.',
     steps: [
       'Type a prompt, or pick one of the sample attacks.',
