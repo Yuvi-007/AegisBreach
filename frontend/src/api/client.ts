@@ -91,7 +91,18 @@ async function readDetail(response: Response): Promise<string> {
   return response.statusText || `Request failed with HTTP ${response.status}`
 }
 
+export interface ShieldCheck {
+  model: string
+  classifier: string
+  detector_version: string
+  passed: boolean
+  verdict: string
+  latency_ms: number
+}
+
 export const api = {
+  checkShield: (apiKey: string | null) =>
+    request<ShieldCheck>('/local/shield-check', { method: 'POST', apiKey }),
   health: (signal?: AbortSignal) => request<Health>('/health', { signal }),
   mutators: (apiKey: string | null, signal?: AbortSignal) =>
     request<MutatorInfo[]>('/mutators', { apiKey, signal }),

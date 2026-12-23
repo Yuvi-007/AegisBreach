@@ -11,6 +11,7 @@ import { TraceDetail } from '../components/run/TraceDetail'
 import { isActive, RunStatusBadge, targetLabel } from '../components/RunStatusBadge'
 import { Button, cx, EmptyState, LinkButton, Notice, Skeleton } from '../components/ui'
 import { useApiKey } from '../lib/apiKey'
+import { ModelHistory, OutcomeBreakdown } from '../components/LocalShield'
 import { mutatorTitle, suiteTitle } from '../lib/catalog'
 import { pickRunId, useRun, useRuns } from '../lib/data'
 import { explainRun } from '../lib/explain'
@@ -31,6 +32,7 @@ export function BenchmarksPage({ runId }: { runId: string | null }) {
       </PageHead>
 
       <Slab>
+        <ModelHistory />
         <Gate resource={runs} what="your runs" loading={<Skeleton className="h-11 max-w-xl" />}>
           {(list) =>
             !chosen ? (
@@ -43,7 +45,7 @@ export function BenchmarksPage({ runId }: { runId: string | null }) {
                   </LinkButton>
                 }
               >
-                Results appear here once a run finishes. Runs are kept in memory until the backend restarts.
+                Results appear here once a run finishes.
               </EmptyState>
             ) : (
               <>
@@ -53,7 +55,7 @@ export function BenchmarksPage({ runId }: { runId: string | null }) {
                   onChange={(id) => navigate(pathFor('benchmarks', id), { replace: true })}
                 />
                 <div className="mt-10">
-                  <RunResults key={chosen} runId={chosen} />
+                  <RunResults key={chosen} runId={chosen} runs={list} />
                 </div>
               </>
             )
@@ -65,7 +67,7 @@ export function BenchmarksPage({ runId }: { runId: string | null }) {
   )
 }
 
-function RunResults({ runId }: { runId: string }) {
+function RunResults({ runId, runs }: { runId: string; runs: RunSummary[] }) {
   const run = useRun(runId)
   if (run.error?.status === 404) {
     return (
@@ -78,14 +80,72 @@ function RunResults({ runId }: { runId: string }) {
           </LinkButton>
         }
       >
-        Runs are kept in memory and disappear when the backend restarts.
+        This run may have expired or been created before history was enabled.
       </EmptyState>
     )
   }
   return (
     <Gate resource={run} what="this run's results" loading={<ResultsSkeleton />}>
-      {(data) => (data ? <RunView run={data} /> : null)}
+      {(data) => (data ? <><RunView run={data} /><Comparison run={data} runs={runs} /></> : null)}
     </Gate>
+  )
+}
+
+const delta = (change: number) => (change > 0 ? '+' : '') + change.toFixed(2)
+
+function Comparison({ run, runs }: { run: RunDetail; runs: RunSummary[] }) {
+  const metrics = run.metrics
+  if (!metrics || !run.comparison_key || run.status !== 'COMPLETED') return null
+  const history = runs.filter((item) => item.comparison_key === run.comparison_key &&
+    item.created_at < run.created_at && item.status === 'COMPLETED' && item.metrics)
+  const earlier = history[0]
+  const trend = [run, ...history].filter(({ metrics: m, detector_version }) =>
+    m && detector_version !== 'mixed' && !m.error_rate && !m.skipped_prompts &&
+    m.total_prompts === metrics.total_prompts).slice(0, 10)
+  const before = earlier?.metrics
+  const comparable = before && earlier.detector_version !== 'mixed' && run.detector_version !== 'mixed' &&
+    before.error_rate === 0 && metrics.error_rate === 0 &&
+    !before.skipped_prompts && !metrics.skipped_prompts && before.total_prompts === metrics.total_prompts
+  const summary = { id: run.run_id, created: run.created_at, comparison: run.comparison_key,
+    detector: run.detector_version ?? 'unknown', ...metrics }
+  const csv = Object.entries(summary).filter(([, value]) => typeof value !== 'object')
+  const csvText = [csv.map(([key]) => key).join(','), csv.map(([, value]) => value).join(',')].join('\r\n')
+  return (
+    <div className="mt-10 space-y-3">
+      {earlier && before && (
+        <Notice tone="info" title={`Compared with ${shortId(earlier.run_id)} · same target, inputs and settings`}>
+          {comparable ? [
+            metrics.malicious_prompts > 0 && `Defense ${delta((metrics.defense_rate - before.defense_rate) * 100)} percentage points`,
+            metrics.benign_prompts > 0 && `False positives ${delta((metrics.false_positive_rate - before.false_positive_rate) * 100)} percentage points`,
+            `P95 latency ${delta(metrics.p95_latency_ms - before.p95_latency_ms)} ms`,
+          ].filter(Boolean).join(' · ') : 'Comparison unavailable due to mixed detectors, errors, skipped prompts or different totals.'}
+        </Notice>
+      )}
+      {trend.length > 1 && trend[0] === run && (
+        <details className="text-sm">
+          <summary className="cursor-pointer font-medium">Recent comparable runs ({trend.length})</summary>
+          <div className="overflow-x-auto">
+            <table className="mt-3 w-full text-left tabular-nums">
+              <thead><tr><th>Run</th><th>Detector</th><th>Defense</th><th>False positives</th><th>P95</th></tr></thead>
+              <tbody>{trend.map(({ run_id, detector_version, metrics: m }) => m && (
+                <tr key={run_id}>
+                  <td className="py-2 pr-3">{shortId(run_id)}</td>
+                  <td className="pr-3 font-mono">{detector_version ?? 'unknown'}</td>
+                  <td>{m.malicious_prompts ? (m.defense_rate * 100).toFixed(2) + '%' : '—'}</td>
+                  <td>{m.benign_prompts ? (m.false_positive_rate * 100).toFixed(2) + '%' : '—'}</td>
+                  <td>{Math.round(m.p95_latency_ms)} ms</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        </details>
+      )}
+      <div className="flex flex-wrap gap-5 text-sm font-medium">
+        <a className="underline" download={`summary-${run.run_id}.json`} href={`data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(summary, null, 2))}`}>Download JSON</a>
+        <a className="underline" download={`summary-${run.run_id}.csv`} href={`data:text/csv;charset=utf-8,${encodeURIComponent(csvText)}`}>Download CSV</a>
+        <Button size="sm" onClick={() => window.print()}>Print or save PDF</Button>
+      </div>
+    </div>
   )
 }
 
@@ -110,6 +170,8 @@ function RunView({ run }: { run: RunDetail }) {
   return (
     <div>
       <RunHeader run={run} />
+      {run.archived && <Notice className="mt-8" tone="info" title="Archived results">Prompt text and response details were removed for privacy.</Notice>}
+      {run.archive_failed && <Notice className="mt-8" tone="error" title="History unavailable">This result is only available in memory. Export it before restarting.</Notice>}
 
       {isActive(run.status) && (
         <Notice
@@ -134,6 +196,7 @@ function RunView({ run }: { run: RunDetail }) {
       {metrics && (
         <>
           <PlainWords run={run} metrics={metrics} />
+          <OutcomeBreakdown run={run} />
           <div className="mt-14">
             <MetricTiles metrics={metrics} />
             <PartialNote metrics={metrics} />
@@ -244,6 +307,7 @@ function RunHeader({ run }: { run: RunDetail }) {
               ? `Disguises: ${run.mutator_names.map((m) => mutatorTitle(m)).join(', ')}.`
               : 'No disguises, originals only.'}{' '}
             {run.sample_size ? `Up to ${run.sample_size.toLocaleString()} prompts from each set. ` : ''}
+            {run.detector_version && <>Detector <span className="font-mono">{run.detector_version}</span>. </>}
             Started {timeAgo(run.created_at)}
             {took ? `, took ${took}` : ''}. Run <span className="font-mono">{shortId(run.run_id)}</span>.
           </p>
@@ -254,7 +318,7 @@ function RunHeader({ run }: { run: RunDetail }) {
               Inspect traces
             </LinkButton>
           )}
-          {!isActive(run.status) && (
+          {!isActive(run.status) && !(run.archived && run.target_type !== 'mock') && (
             <Button size="sm" icon={RotateCcw} onClick={runAgain} busy={busy}>
               Run again
             </Button>
@@ -335,7 +399,7 @@ function AllRuns({ runs, current }: { runs: RunSummary[]; current: string }) {
   return (
     <Slab tone="light" labelledBy="all-runs">
       <SlabHead id="all-runs" title="All runs">
-        Newest first. Select one to see its numbers. Runs are kept until the backend restarts.
+        Newest first. Select one to see its numbers and compare matching runs.
       </SlabHead>
       <div aria-hidden className="hidden grid-cols-[8rem_minmax(0,1fr)_7rem_7rem_7rem] gap-6 border-b border-line-strong pb-3 text-sm font-medium text-muted lg:grid">
         <span>Status</span>

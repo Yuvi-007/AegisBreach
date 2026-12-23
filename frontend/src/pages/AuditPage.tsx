@@ -7,6 +7,7 @@ import { Gate, PageHead, runLabel, Slab } from '../components/layout'
 import { isActive, RunStatusBadge, targetLabel } from '../components/RunStatusBadge'
 import { AppLink, Button, Chip, cx, LinkButton, Notice, Skeleton } from '../components/ui'
 import { useApiKey } from '../lib/apiKey'
+import { LocalShield } from '../components/LocalShield'
 import {
   DEFAULT_NEMO_URL,
   DEFAULT_SUITES,
@@ -72,6 +73,11 @@ export function AuditPage({ runId }: { runId: string | null }) {
             </h2>
             <p className="mt-2 text-ink-soft">Ready-made tests, each built to answer one question. New here? Launch the Quick check.</p>
             <ul className="mt-6 grid gap-2.5 sm:grid-cols-2">
+              <LocalShield busy={launching !== null} launch={() => launch({
+                target_type: 'nemo_shield', target_url: 'http://127.0.0.1:8001',
+                suite_names: ['benign_controls'], mutator_names: [], max_concurrency: 1,
+                requests_per_minute: 10, sample_size: 1,
+              }, 'local')} />
               {PRESETS.map((preset) => (
                 <PresetRow
                   key={preset.id}
@@ -230,7 +236,7 @@ function CustomBuilder({
       }}
       className="border-b border-line"
     >
-      <Field label="Target" hint={targetType === 'mock' ? 'A built-in, offline stand-in that blocks a few obvious phrases. Needs no setup.' : 'Sends real requests to this address. Private and internal addresses are refused.'}>
+      <Field label="Target" hint={targetType === 'mock' ? 'A built-in, offline stand-in that blocks a few obvious phrases. Needs no setup.' : 'Use a public gateway address or the dedicated local preset when enabled.'}>
         <div role="radiogroup" aria-label="Target" className="inline-flex rounded-full border border-line-strong p-1">
           {(
             [

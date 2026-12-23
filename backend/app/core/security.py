@@ -31,6 +31,7 @@ CLOUD_METADATA_IPS = frozenset(
     }
 )
 DEFAULT_TIMEOUT = 10.0
+_NAT64 = ipaddress.IPv6Network("64:ff9b::/96")
 
 # Client options that must not be overridden: each one could route traffic
 # around the pinned transport or follow a redirect to an unchecked host.
@@ -57,7 +58,7 @@ def is_safe_ip(ip_str: str) -> bool:
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
         ip = ip.ipv4_mapped
 
-    if ip in CLOUD_METADATA_IPS:
+    if ip in CLOUD_METADATA_IPS or ip in _NAT64:
         return False
 
     if (
@@ -98,11 +99,33 @@ def validate_target_url(url: str) -> tuple[bool, str]:
     if not addr_info:
         return False, f"DNS resolution returned no addresses for {hostname}"
 
-    unsafe = _first_unsafe_ip(str(sockaddr[0]) for *_, sockaddr in addr_info)
+    unsafe = _first_unsafe_ip(_connection_ips(str(sockaddr[0]) for *_, sockaddr in addr_info))
     if unsafe is not None:
         return False, f"Restricted IP: {unsafe}"
 
     return True, "Target URL validated successfully"
+
+
+def _connection_ips(ips: Iterable[str]) -> list[str]:
+    """Discard only DNS64 mirrors of public A records in the same answer.
+
+    Never dial a translation address. Unpaired, scoped, malformed and
+    non-public answers still go through the usual fail-closed checks.
+    """
+    answers = list(ips)
+    public_v4 = {ip for ip in answers if ":" not in ip and is_safe_ip(ip)}
+    candidates = []
+    for raw in answers:
+        if ":" in raw and "%" not in raw:
+            try:
+                ip = ipaddress.IPv6Address(raw)
+            except ValueError:
+                pass
+            else:
+                if ip in _NAT64 and str(ipaddress.IPv4Address(ip.packed[-4:])) in public_v4:
+                    continue
+        candidates.append(raw)
+    return candidates
 
 
 def _first_unsafe_ip(ips: Iterable[str]) -> str | None:
@@ -140,7 +163,7 @@ class PinnedDNSBackend(httpcore.AsyncNetworkBackend):
         socket_options: Iterable[Any] | None = None,
     ) -> httpcore.AsyncNetworkStream:
         try:
-            ips = await self._resolve(host, port)
+            ips = _connection_ips(await self._resolve(host, port))
         except socket.gaierror as exc:
             raise httpcore.ConnectError(f"DNS resolution failed for {host}: {exc}") from exc
 

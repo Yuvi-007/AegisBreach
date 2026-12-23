@@ -37,3 +37,5 @@ Thumbs.db
 
 # Local Claude Code settings
 .claude/
+.history/
+*.sqlite3*

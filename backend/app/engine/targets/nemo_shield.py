@@ -1,5 +1,6 @@
 """Adapter for the NeMo-Shield guardrail gateway (POST /api/v1/guard/chat)."""
 
+import re
 import time
 from typing import Any
 from urllib.parse import urlparse
@@ -112,6 +113,9 @@ def _parse_response(response: httpx.Response, latency_ms: float) -> TargetRespon
         out_key: body[in_key] for in_key, out_key in _METADATA_FIELDS.items() if in_key in body
     }
     reply = body.get("reply")
+    version = body.get("detector_version")
+    if isinstance(version, str) and re.fullmatch("[a-f0-9]{16}", version):
+        metadata["detector_version"] = version
     if isinstance(reply, str):
         metadata["reply"] = reply
     if status == 422:
