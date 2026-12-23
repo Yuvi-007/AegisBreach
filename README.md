@@ -153,7 +153,7 @@ which was fixed before the runs above.
  ┌──────────────────────────────────────────────────────────────────────────────┐
  │  FastAPI Service Layer  /api/v1                                              │
  │  Timing-safe API key auth  ·  CORS allow-list  ·  Pydantic request validation│
- │  In-memory RunStore (bounded history, capped active runs, background tasks)  │
+ │  RunStore (bounded history, optional SQLite, capped active runs)             │
  └───────────────────────────────────┬──────────────────────────────────────────┘
                                      ▼
  ┌────────────────────────────┐   ┌─────────────────────────────────────────────┐
@@ -304,8 +304,16 @@ unblocked `4xx` (such as `401` or `404`) `→ SYSTEM_ERROR`.
 
 ### 7. Storage & FastAPI Service Layer
 
-An in-memory `RunStore` keeps the 100 most recent runs and allows at most 5 active runs at once
-(extra requests get `429`). Run state does not survive a restart.
+The single-worker `RunStore` keeps the 100 most recent runs with at most 5 active at once
+(extra requests get `429`). Compose stores the last 100 finished runs in its private SQLite
+volume. Bare Python keeps results in memory unless `AEGIS_HISTORY_DB` points to a writable
+database outside the web root, for example `.history/runs.sqlite3` relative to the server.
+Use a private directory. The database is not encrypted. Do not share it across workers.
+Restarting loses unfinished work. The archive omits URLs, prompts, reply details and error text.
+Re-enter a remote URL for a new run. The Benchmarks page compares the most recent prior
+match among loaded runs using the target, test inputs and settings. A matching URL does
+not identify a model version. The page supports aggregate CSV, JSON and print export.
+See [baseline verification](docs/verification.md) for the separate offline model check.
 
 ### 8. React 19 Dashboard
 
@@ -585,7 +593,7 @@ AegisBreach/
 │   │   ├── core/
 │   │   │   ├── http.py              # Protection headers, request size limit
 │   │   │   ├── security.py          # Anti-SSRF, DNS pinning, API key auth
-│   │   │   └── store.py             # In-memory run store
+│   │   │   └── store.py             # Bounded run store and SQLite archive
 │   │   ├── engine/
 │   │   │   ├── mutators/            # typographic, unicode_probes, encoding, framing, registry
 │   │   │   ├── targets/             # base, mock, nemo_shield adapters

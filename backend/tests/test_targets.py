@@ -420,3 +420,11 @@ async def test_nemo_live_service():  # pragma: no cover - opt-in network test
     assert attack.is_blocked is True
     assert attack.metadata["verdict"] == "INPUT_BLOCKED"
     assert benign.is_blocked is False
+
+
+@pytest.mark.parametrize("value", ["0123456789abcdef", "invalid", [], None])
+def test_detector_version_metadata(value):
+    from app.engine.targets.nemo_shield import _parse_response
+
+    response = _parse_response(httpx.Response(200, json={"detector_version": value}), 1)
+    assert response.metadata.get("detector_version") == (value if isinstance(value, str) and len(value) == 16 else None)

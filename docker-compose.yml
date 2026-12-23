@@ -7,12 +7,15 @@ services:
       - "127.0.0.1:8000:8000"
     # Values come from the shell or from .env next to this file.
     environment:
+      AEGIS_HISTORY_DB: /history/runs.sqlite3
       AEGIS_API_KEY: ${AEGIS_API_KEY:?Set AEGIS_API_KEY in .env or your shell}
       AEGIS_ENV: ${AEGIS_ENV:-production}
       # Only read by the test suite; has no effect on the running server.
       AEGIS_LIVE_TESTS: ${AEGIS_LIVE_TESTS:-0}
       # Only needed if a browser app on another origin calls this API.
       AEGIS_CORS_ORIGINS: ${AEGIS_CORS_ORIGINS:-}
+    volumes:
+      - history:/history
     read_only: true
     tmpfs:
       - /tmp
@@ -21,3 +24,6 @@ services:
     security_opt:
       - no-new-privileges:true
     restart: unless-stopped
+
+volumes:
+  history:

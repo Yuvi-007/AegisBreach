@@ -36,6 +36,24 @@ REAL_BUILD_ADAPTER = bench_endpoints.build_adapter
 TEST_API_KEY = "test-key-" + "x" * 32
 
 
+@pytest.mark.asyncio
+async def test_archive_restart_and_comparison(client, tmp_path):
+    database = str(tmp_path / "runs.sqlite3")
+    app.dependency_overrides[get_run_store] = lambda: persistent
+    persistent = RunStore(database=database)
+    first = (await client.post(f"{API}/run", json=MOCK_RUN)).json()
+    initial = await wait_for_run(client, first["run_id"])
+    assert initial["status"] == "COMPLETED" and not initial["archived"]
+    persistent = RunStore(database=database)
+    archived = (await client.get(f"{API}/runs/{first['run_id']}")).json()
+    assert archived["archived"] and archived["metrics"] == initial["metrics"]
+    assert all(r["prompt"] == "[not retained]" and not r["details"] for r in archived["results"])
+    for size in [None, 1]:
+        result = await client.post(f"{API}/run", json={**MOCK_RUN, "sample_size": size})
+        new = await wait_for_run(client, result.json()["run_id"])
+        assert (new["comparison_key"] == initial["comparison_key"]) == (size is None)
+
+
 @pytest.fixture
 def store() -> RunStore:
     return RunStore(max_runs=50, max_active_runs=5)

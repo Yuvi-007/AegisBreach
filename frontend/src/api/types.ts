@@ -68,6 +68,10 @@ export interface EvaluationResult {
 }
 
 export interface RunSummary {
+  comparison_key?: string | null
+  detector_version?: string | null
+  archived?: boolean
+  archive_failed?: boolean
   run_id: string
   status: RunStatus
   target_type: TargetType

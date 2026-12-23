@@ -65,6 +65,10 @@ class RunSummaryResponse(BaseModel):
     """One row of GET /runs: everything except the per-prompt results."""
 
     run_id: str
+    comparison_key: str | None = None
+    detector_version: str | None = None
+    archived: bool = False
+    archive_failed: bool = False
     status: RunStatus
     target_type: TargetType
     target_url: str

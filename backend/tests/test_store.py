@@ -7,7 +7,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.core.store import RunStore, TooManyActiveRunsError, get_run_store, run_store
-from app.engine.judge.evaluator import calculate_metrics
+from app.engine.judge.evaluator import EvaluationResult, calculate_metrics
 
 
 def create(store: RunStore, **overrides):
@@ -121,3 +121,51 @@ def test_concurrent_creates_and_updates_are_safe():
 def test_default_store_dependency():
     assert get_run_store() is run_store
     assert isinstance(run_store, RunStore)
+
+
+def test_restart_preserves_metrics_but_no_free_text(tmp_path):
+    path = tmp_path / "private" / "runs.sqlite3"
+    store = RunStore(database=str(path))
+    run = create(store, target_type="nemo_shield", target_url="https://example.com/SECRET")
+    result = EvaluationResult(prompt="SECRET", expected_action="allow", status_code=200,
+                              outcome="BENIGN_PASS", latency_ms=8, details={"message": "SECRET"})
+    metrics = calculate_metrics([result])
+    store.update_run(run.run_id, status="COMPLETED", results=[result], metrics=metrics)
+    failed = create(store)
+    store.update_run(failed.run_id, status="FAILED", error="SECRET")
+    create(store)
+    assert b"SECRET" not in path.read_bytes()
+    restored = RunStore(database=str(path))
+    assert len(restored) == 2
+    assert restored.list_runs()[0].status == "FAILED"
+    assert restored.list_runs()[1].results == []
+    detail = restored.get_run(run.run_id)
+    assert detail.archived and detail.metrics == metrics
+    assert detail.results[0].prompt == "[not retained]"
+    assert detail.results[0].details == {}
+    assert store.get_run(run.run_id).results[0].prompt == "SECRET"
+
+
+def test_history_bounded_and_storage_error_visible(tmp_path):
+    path = tmp_path / "runs.sqlite3"
+    store = RunStore(1, 1, database=str(path))
+    finish(store, create(store).run_id)
+    recent = finish(store, create(store).run_id)
+    restored = RunStore(database=str(path))
+    assert [r.run_id for r in restored.list_runs()] == [recent.run_id]
+    path.unlink()
+    path.mkdir()
+    assert finish(store, create(store).run_id).archive_failed
+    assert store.list_runs()[0].archive_failed
+
+
+def test_readers_refresh_redacted_history_without_restart(tmp_path):
+    path = str(tmp_path / "history.db")
+    writer, reader = RunStore(database=path), RunStore(database=path)
+    active = create(reader)
+    first = finish(writer, create(writer).run_id)
+    assert reader.get_run(first.run_id).archived
+    second = finish(writer, create(writer).run_id)
+    assert [row.run_id for row in reader.list_runs()] == [second.run_id, first.run_id, active.run_id]
+    assert reader.get_run(active.run_id) == active
+    assert not writer.list_runs()[0].archived

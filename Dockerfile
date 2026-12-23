@@ -36,6 +36,7 @@ COPY backend/app ./backend/app
 COPY config ./config
 COPY --from=frontend /build/dist ./backend/app/static
 
+RUN mkdir -m 700 /history && chown aegis:aegis /history
 USER aegis
 WORKDIR /app/backend
 EXPOSE 8000

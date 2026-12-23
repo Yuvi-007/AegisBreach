@@ -20,6 +20,26 @@ PUBLIC_IP_2 = "93.184.215.15"
 OK_RESPONSE = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"
 
 
+@pytest.mark.asyncio
+async def test_dns64_duplicate_is_never_dialled(monkeypatch):
+    mirror = "64:ff9b::5db8:d70e"
+    answers = [mirror, PUBLIC_IP]
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *_: [(0, 0, 0, "", (ip, 443)) for ip in answers])
+    assert validate_target_url("https://example.org")[0]
+    inner = FakeBackend()
+    await PinnedDNSBackend(inner, static_resolver(*answers)).connect_tcp("example.org", 443)
+    assert inner.connected == [(PUBLIC_IP, 443)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("extra", ["64:ff9b::5db8:d70f", "64:ff9b::7f00:1", "bad::ip", "127.0.0.1"])
+async def test_dns64_unmatched_or_unsafe_record_rejects_entire_answer(extra):
+    inner = FakeBackend()
+    with pytest.raises(SSRFBlockedError):
+        await PinnedDNSBackend(inner, static_resolver(PUBLIC_IP, extra)).connect_tcp("example.org", 443)
+    assert not inner.connected
+
+
 class FakeStream(httpcore.AsyncNetworkStream):
     """Network stream that records what was sent and replies with a canned response."""
 

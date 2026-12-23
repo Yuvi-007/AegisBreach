@@ -30,3 +30,5 @@ backend/tests/
 .idea/
 .claude/
 *.md
+.history/
+**/*.sqlite3*

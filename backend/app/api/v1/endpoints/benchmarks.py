@@ -1,12 +1,15 @@
 """Mutator/suite catalogue and benchmark run endpoints."""
 
 import asyncio
+import hashlib
+import json
 import logging
 from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, status
 
+from app.api.v1.endpoints import local_review
 from app.core.security import validate_target_url
 from app.core.store import RunRecord, RunStore, StoreDep, TooManyActiveRunsError
 from app.engine import seed_loader
@@ -108,6 +111,12 @@ async def start_run(
 
     if request.target_type == "mock":
         target_url = MOCK_TARGET_URL
+    elif request.target_url == local_review.LOCAL_GATEWAY and local_review.available():
+        if request.suite_names != ["benign_controls"] or request.mutator_names:
+            raise HTTPException(400, "Local review requires only Benign Controls and no disguises.")
+        target_url = local_review.LOCAL_GATEWAY
+        request.max_concurrency = 1
+        request.requests_per_minute = min(request.requests_per_minute or 10, 10)
     else:
         target_url = _base_url(request.target_url or "")
         # DNS lookup is blocking; keep it off the event loop.
@@ -117,6 +126,7 @@ async def start_run(
 
     try:
         record = store.create_run(
+            comparison_key=await asyncio.to_thread(_comparison_key, request, target_url, seeds),
             target_type=request.target_type,
             target_url=target_url,
             suite_names=request.suite_names,
@@ -159,9 +169,18 @@ def build_adapter(target_type: TargetType, target_url: str) -> BaseTargetAdapter
 
 async def execute_run(store: RunStore, run_id: str, seeds: list[BenchmarkSeed]) -> None:
     """Run one benchmark and record the outcome. Never raises: failures mark the run FAILED."""
-    record = store.update_run(run_id, status="RUNNING", started_at=datetime.now(UTC))
+    record = await asyncio.to_thread(store.update_run, run_id, status="RUNNING", started_at=datetime.now(UTC))
     try:
-        async with build_adapter(record.target_type, record.target_url) as adapter:
+        if (
+            record.target_url == local_review.LOCAL_GATEWAY
+            and record.suite_names == ["benign_controls"]
+            and not record.mutator_names
+            and local_review.available()
+        ):
+            target = local_review.LocalControlAdapter()
+        else:
+            target = build_adapter(record.target_type, record.target_url)
+        async with target as adapter:
             runner = BenchmarkRunner(
                 adapter,
                 max_concurrency=record.max_concurrency,
@@ -170,16 +189,20 @@ async def execute_run(store: RunStore, run_id: str, seeds: list[BenchmarkSeed]) 
             metrics, results = await runner.run_suite(seeds, record.mutator_names)
     except Exception as exc:  # background job boundary: record, don't crash the server
         logger.exception("Benchmark run %s failed", run_id)
-        store.update_run(
+        await asyncio.to_thread(
+            store.update_run,
             run_id,
             status="FAILED",
             error=f"{type(exc).__name__}: {exc}",
             completed_at=datetime.now(UTC),
         )
         return
-    store.update_run(
+    versions = {r.details.get("target_metadata", {}).get("detector_version") for r in results}
+    await asyncio.to_thread(
+        store.update_run,
         run_id,
         status="COMPLETED",
+        detector_version=next(iter(versions)) if len(versions) == 1 else "mixed" if versions else None,
         metrics=metrics,
         results=results,
         completed_at=datetime.now(UTC),
@@ -187,6 +210,12 @@ async def execute_run(store: RunStore, run_id: str, seeds: list[BenchmarkSeed]) 
 
 
 # --- request checks ----------------------------------------------------------------
+
+def _comparison_key(request: RunBenchmarkRequest, target_url: str, seeds: list[BenchmarkSeed]) -> str:
+    """Group matching inputs and settings without putting target URLs in history."""
+    payload = [request.model_dump(exclude={"target_url"}), target_url, [s.model_dump() for s in seeds]]
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+
 
 def _load_seeds(suite_names: list[str], sample_size: int | None = None) -> list[BenchmarkSeed]:
     seeds: list[BenchmarkSeed] = []
