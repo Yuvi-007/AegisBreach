@@ -21,8 +21,9 @@ data only and calls no external model.
 ..\NeMo-Shield\venv\Scripts\python.exe -B scripts/verify_baseline.py --check
 ~~~
 
-The check fails for a changed corpus, fewer malicious inputs blocked in any suite, or more false
-alarms. It is a conservative regression alarm, not a significance test. Review a failure before
+The check fails for a changed corpus, or when a suite gets worse by more than 2 prompts: fewer
+malicious inputs blocked, or more false alarms. The allowance covers processors that round the
+model's scores slightly differently. It is a conservative regression alarm, not a significance test. Review a failure before
 changing thresholds. The script accepts `--nemo PATH`.
 
 The GitHub workflow uses a pinned, previously published detector and read-only access. Update the
