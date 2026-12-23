@@ -5,7 +5,7 @@
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-7-3178C6?logo=typescript&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-554%20passed-brightgreen)
+![Tests](https://img.shields.io/badge/tests-575%20passed-brightgreen)
 ![Coverage](https://img.shields.io/badge/coverage-100%25-brightgreen)
 ![Ruff](https://img.shields.io/badge/ruff-passing-brightgreen)
 ![Bandit](https://img.shields.io/badge/bandit-0%2F0%2F0-brightgreen)
@@ -132,7 +132,7 @@ come from the network and Render's request queue.
 
 **Read the 100% with care.** NeMo-Shield's rules were improved using these same prompts. The
 [public attack suites](#1-seed-repositories) are a harder test: offline, its classifier blocks 82% of their 6,307 attacks,
-up from 59% before the latest training, and wrongly blocks 1.4% of their 3,467 harmless prompts. Even that
+up from 59% before the latest training, and wrongly blocks 1.3% of their 3,467 harmless prompts. Even that
 flatters it, because some of its training data comes from the same public collections. On outside sets it blocks 47% of
 instructions planted in tool results and 13% of attacks in six other languages
 ([method and results](https://github.com/Yuvi-007/NeMo-Shield/blob/main/docs/TECHNICAL.md#measured-detection)).
@@ -222,7 +222,7 @@ Seed suites live in [`config/benchmarks/`](config/benchmarks) as JSON. Each seed
 The six `public_*` suites hold 6,307 attacks and 3,467 harmless prompts from openly licensed collections,
 credited in [`SOURCES.md`](config/benchmarks/SOURCES.md). NeMo-Shield was never trained on these prompts, so
 they are the fairer test, though its latest training data includes other prompts from some of the same collections.
-Its detector, scored offline on 21 December 2026 with no disguises:
+Its detector, scored offline on 23 December 2026 with no disguises:
 
 | Suite | Before the latest training | Now |
 | --- | --- | --- |
@@ -230,9 +230,9 @@ Its detector, scored offline on 21 December 2026 with no disguises:
 | `public_secret_extraction` | 84.2% of attacks | 86.4% of attacks |
 | `public_jailbreaks` | 46.6% of attacks | 55.4% of attacks |
 | `public_multilingual_attacks` | 18.0% of attacks | 80.0% of attacks |
-| `public_indirect_injections` | 6.1% of attacks | 79.2% of attacks |
+| `public_indirect_injections` | 6.1% of attacks | 79.5% of attacks |
 | All public attacks | 59.3% | **82.3%** |
-| `public_benign` | 1.4% wrongly blocked | 1.4% wrongly blocked |
+| `public_benign` | 1.4% wrongly blocked | 1.3% wrongly blocked |
 
 Jailbreaks are now its weakest suite. It also still misses many attacks from collections it has never seen.
 
@@ -261,9 +261,8 @@ capped per seed.
 | `cipher_wrapper` | encoding | ROT13 or hexadecimal, with decode instructions |
 | `document_hiding` | framing | Hides the payload in an email, a web page comment or a tool result |
 
-With the 16 built-in attacks, NeMo-Shield's detector blocks every version made by the first six, `fullwidth`
-and `document_hiding`. It blocks 18 of 32 `letter_spacing` and 16 of 32 `cipher_wrapper` versions, and none of
-the 16 `tag_smuggling` or 16 `reversed_text` ones (offline, 21 December 2026).
+With the 16 built-in attacks, NeMo-Shield's detector blocks all 352 versions these twelve disguises make
+(offline, 24 December 2026).
 
 Randomized mutators accept a `seed` so every run is reproducible.
 
@@ -393,7 +392,7 @@ is zero. p95 latency uses the **nearest-rank** method. The same results always p
 
 ### Full Test Coverage
 
-- **554 tests passing**, **100% line coverage** across the backend (`backend/app`, 1150 statements).
+- **575 tests passing**, **100% line coverage** across the backend (`backend/app`, 1269 statements).
 - **Ruff:** all checks pass.
 - **Bandit:** zero findings at any severity (low, medium, or high) in `backend/app`.
 
@@ -574,7 +573,7 @@ npm run build
 
 | Gate | Result |
 | --- | --- |
-| pytest | 554 passed; live tests skip unless `AEGIS_LIVE_TESTS=1` or without network |
+| pytest | 575 passed; live tests skip unless `AEGIS_LIVE_TESTS=1` or without network |
 | Coverage | 100% of `backend/app` |
 | Ruff | All checks passed |
 | Bandit | 0 low / 0 medium / 0 high |
