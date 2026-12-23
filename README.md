@@ -607,6 +607,7 @@ AegisBreach/
 ├── .env.example
 ├── Dockerfile                       # Multi-stage build: Node frontend → Python runtime
 ├── docker-compose.yml
+├── LICENSE
 ├── pytest.ini
 ├── requirements.txt                 # Runtime dependencies
 ├── requirements-dev.txt             # + test and lint tools
@@ -620,3 +621,10 @@ AegisBreach/
 AegisBreach generates adversarial prompts. Point it only at systems you own or are authorized to test.
 The egress layer blocks private and internal addresses by design; don't work around it to reach
 infrastructure you don't control.
+
+---
+
+## License
+
+[MIT](LICENSE). The public attack prompts in `config/benchmarks/public_*.json` come from other projects and keep
+their own licences, listed in [`SOURCES.md`](config/benchmarks/SOURCES.md).
