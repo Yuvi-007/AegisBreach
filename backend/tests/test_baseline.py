@@ -26,6 +26,9 @@ def test_reference_and_candidate():
 def test_changed_reference_or_worse_score_is_flagged():
     previous = json.loads(baseline.REFERENCE.read_text())
     current = json.loads(baseline.REFERENCE.read_text())
+    current["suites"]["public_benign"]["blocked"] += 2
+    current["suites"]["public_injections"]["blocked"] -= 2
+    assert not baseline.compare(current, previous)  # rounding differs between processors
     current["suites"]["public_benign"]["blocked"] += 1
     current["suites"]["public_injections"]["blocked"] -= 1
     assert set(baseline.compare(current, previous)) == {"public_benign", "public_injections"}

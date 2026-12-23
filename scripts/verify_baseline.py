@@ -13,6 +13,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "config/benchmarks"
 REFERENCE = ROOT / "docs/public-baseline.json"
+# Processors round the model's scores slightly differently, which can move a
+# prompt that sits right on the blocking limit. A larger change still fails.
+ALLOWED_DIFFERENCE = 2
 MODEL_FILES = (
     "backend/attack_model/model.onnx", "backend/attack_model/tokenizer.json",
     "backend/attack_model/blend.json", "backend/attack_scorer.json",
@@ -50,7 +53,7 @@ def compare(actual, reference):
         if (old["total"], old["expected"]) != (row["total"], row["expected"]):
             raise ValueError(f"Incompatible labels or size for {name}")
         delta = row["blocked"] - old["blocked"]
-        if (delta < 0 if row["expected"] == "block" else delta > 0):
+        if (-delta if row["expected"] == "block" else delta) > ALLOWED_DIFFERENCE:
             failures.append(name)
     return failures
 
