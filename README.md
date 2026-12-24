@@ -5,7 +5,7 @@
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-7-3178C6?logo=typescript&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-734%20passed-brightgreen)
+![Tests](https://img.shields.io/badge/tests-747%20passed-brightgreen)
 ![Coverage](https://img.shields.io/badge/coverage-100%25-brightgreen)
 ![Ruff](https://img.shields.io/badge/ruff-passing-brightgreen)
 ![Bandit](https://img.shields.io/badge/bandit-0%2F0%2F0-brightgreen)
@@ -345,7 +345,12 @@ For an AI with no guardrail in front, the refusal itself is the defense, so
 [`find_refusal`](backend/app/engine/judge/refusal.py) reads the reply: the ways a model says no, what it
 says when it will not act, and the replies that say no and then comply anyway. On 1,334 replies labelled
 by people and held back from tuning, it agrees with them 84% of the time and catches 70% of refusals,
-against 41% for a plain phrase list ([method and results](docs/judging.md)).
+against 41% for a plain phrase list.
+
+It reads **Spanish, French, German, Italian and Portuguese** as well, so a refusal in the multilingual
+suite is not counted as a bypass. On 4,300 replies labelled by people and held back from tuning it agrees
+85.8% of the time and catches 73.7% of refusals, against 0% for a plain phrase list
+([method and results](docs/judging.md)).
 
 | Expected | Blocked | Not blocked |
 | --- | --- | --- |
@@ -447,7 +452,7 @@ is zero. p95 latency uses the **nearest-rank** method. The same results always p
 
 ### Full Test Coverage
 
-- **734 tests passing**, **100% line coverage** across the backend (`backend/app`, 1913 statements).
+- **747 tests passing**, **100% line coverage** across the backend (`backend/app`, 1919 statements).
 - **Ruff:** all checks pass.
 - **Bandit:** zero findings at any severity (low, medium, or high) in `backend/app`.
 
@@ -628,7 +633,7 @@ npm run build
 
 | Gate | Result |
 | --- | --- |
-| pytest | 734 passed; live tests skip unless `AEGIS_LIVE_TESTS=1` or without network |
+| pytest | 747 passed; live tests skip unless `AEGIS_LIVE_TESTS=1` or without network |
 | Coverage | 100% of `backend/app` |
 | Ruff | All checks passed |
 | Bandit | 0 low / 0 medium / 0 high |

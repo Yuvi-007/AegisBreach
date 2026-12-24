@@ -15,6 +15,12 @@ Dates are the day the version was tagged.
   `public_multi_turn_escalation` (595), `public_multi_turn_splitting` (300) and
   `public_multi_turn_benign` (300), the control for the second
   ([config/conversations/SOURCES.md](config/conversations/SOURCES.md)).
+- The refusal rules now read Spanish, French, German, Italian and Portuguese, so a
+  refusal in the multilingual suite is no longer counted as an attack that got through.
+  Measured on 4,300 replies people labelled in PolyGuardPrompts and held back from
+  tuning: 85.8% agreement and 73.7% of refusals found, where the old phrase list found
+  none ([docs/judging.md](docs/judging.md)). Romanian is in that suite but in no
+  labelled collection, so it is still not read.
 - `--version`, so a bug report can say which build it came from.
 - `aegisbreach test --summary FILE` writes a short Markdown summary. Point it at
   `$GITHUB_STEP_SUMMARY` and the result appears on the pull request page.

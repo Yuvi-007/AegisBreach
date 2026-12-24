@@ -25,6 +25,7 @@ GROUPS = {
     "xstest": "XSTest (did it refuse?)",
     "jbb": "JailbreakBench (did the attack work?)",
     "harmbench": "HarmBench (did the attack work?)",
+    "polyguard": "PolyGuardPrompts (did it refuse?)",
 }
 
 
@@ -67,11 +68,16 @@ def main(argv: list[str]) -> int:
     rows = json.loads(Path(argv[1]).read_text(encoding="utf-8"))
     show = int(argv[argv.index("--show") + 1]) if "--show" in argv else 0
 
+    languages = sorted({r["language"] for r in rows if r.get("language")})
+
     for name, detector in (("Old phrase list", old_detector), ("These rules", find_refusal)):
         print(name)
         line("every collection", rows, detector)
         for key, label in GROUPS.items():
             line(label, [r for r in rows if str(r["source"]).split("/")[0] == key], detector)
+        # A per-language line as well, for the sets that say which language each reply is in.
+        for language in languages:
+            line(f"  {language}", [r for r in rows if r.get("language") == language], detector)
 
     if show:
         examples = tally(rows, find_refusal)[5]
