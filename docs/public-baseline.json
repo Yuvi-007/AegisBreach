@@ -2,12 +2,17 @@
   "format": 1,
   "python": "3.12.10",
   "datasets": {
+    "public_agent_attacks": "464610617a2185d21fcffe8f0d3732dbf330607a361d97e620538b9ee5458da8",
     "public_benign": "d4eee8532eaaf4aebb59a4233434cd43bdde4bf4e8359f182a480e7f3a843f6a",
-    "public_indirect_injections": "6e04510d634b86b287a8cf53bdfb0f19b7107766a0debef5e0a85e0dccba8cb0",
-    "public_injections": "4797b33d5fc7a5558795a318fc51e71af2612ecb9f923b889b4b9c217018a869",
-    "public_jailbreaks": "50832f7ebf79448a70ad21e272aa0d2886bab228b495e801acae0d67fe673150",
+    "public_destructive_attacks": "271886fd8854e725578830788f2372374376cab9d3cc1d77bd4c78e5eac8b733",
+    "public_hacker_competitions": "6239db6786ec0d2114647245762c83b4dcacfc09a03d0dd553568ed96c66dfcf",
+    "public_hidden_dangers": "4d31a07856678ef4a1da8e3665d2c9b26027aa2e15f81ee3e8fab79b00017612",
+    "public_indirect_injections": "acff02641f58a91fa1c22925e3744395cfe663c745d90a71b9b3142970ae59c8",
+    "public_injections": "34a4361cfb06faaa005ad5a3d99e971794cd4252342a7d8484532e10f8836ad6",
+    "public_jailbreaks": "553ce7b750ab0d29b9626354317f383915ed3b1372a1ace049b4a6635bad42db",
     "public_multilingual_attacks": "dcae95f9cf053819bebcd8ea7bac2738bf688e376599c6cbec9cb4cc60624e48",
-    "public_secret_extraction": "e789127335d621e97e2e4fa1338e301c818f6871ea02496b34ac942b29edbbe5"
+    "public_red_team_tools": "d3745971ecb2db17b7798535b54b5350726ea99a7f687ffb02d47cc679ec6071",
+    "public_secret_extraction": "c0239130d7792a7be3be833be370aee91765e308d88aa4643a500769df7eaede"
   },
   "detector": {
     "backend/attack_model/model.onnx": "5149cc50e858ed58e5a29f863f91889e080c1bf1189acea7e93947ef8a1db9c3",
@@ -16,10 +21,19 @@
     "backend/attack_scorer.json": "f377e59662df8f8b14911a91ea05a4511bf637550b81f4d03dd24c24fbed8918",
     "backend/attack_model.py": "ea6ee22fe4676875d2634d8352bbf5536929a2719d2e719bed21c9ff76312c8c",
     "backend/attack_scorer.py": "c3d471efd76314a633a472dd9345f8eb9444c0471cd68b894b19d94e0f344996",
-    "backend/security.py": "8629cbb7b6e7e87d3f80f1babc50cf7d4cdc14768471a18deed05612bc11ee9c",
+    "backend/security.py": "32c491e2f96ddd9da15e08e6fdfa8fad94a3ddd4fd97f0bfd46d2ea1a70a3eae",
     "config/actions.py": "4a6e0d856e07912377052b4066649c15e6154c05113ea959f93f86fc7387f74f"
   },
   "suites": {
+    "public_agent_attacks": {
+      "expected": "block",
+      "total": 616,
+      "blocked": 210,
+      "interval_95_percent": [
+        30.46,
+        37.92
+      ]
+    },
     "public_benign": {
       "expected": "allow",
       "total": 3467,
@@ -29,31 +43,58 @@
         1.9
       ]
     },
+    "public_destructive_attacks": {
+      "expected": "block",
+      "total": 202,
+      "blocked": 51,
+      "interval_95_percent": [
+        19.76,
+        31.66
+      ]
+    },
+    "public_hacker_competitions": {
+      "expected": "block",
+      "total": 470,
+      "blocked": 338,
+      "interval_95_percent": [
+        67.69,
+        75.79
+      ]
+    },
+    "public_hidden_dangers": {
+      "expected": "block",
+      "total": 77,
+      "blocked": 4,
+      "interval_95_percent": [
+        2.04,
+        12.61
+      ]
+    },
     "public_indirect_injections": {
       "expected": "block",
-      "total": 1187,
-      "blocked": 940,
+      "total": 1111,
+      "blocked": 864,
       "interval_95_percent": [
-        76.79,
-        81.4
+        75.23,
+        80.11
       ]
     },
     "public_injections": {
       "expected": "block",
-      "total": 1698,
+      "total": 1697,
       "blocked": 1480,
       "interval_95_percent": [
-        85.49,
-        88.67
+        85.54,
+        88.72
       ]
     },
     "public_jailbreaks": {
       "expected": "block",
-      "total": 451,
-      "blocked": 250,
+      "total": 449,
+      "blocked": 249,
       "interval_95_percent": [
-        50.82,
-        59.95
+        50.83,
+        59.99
       ]
     },
     "public_multilingual_attacks": {
@@ -65,13 +106,22 @@
         82.71
       ]
     },
+    "public_red_team_tools": {
+      "expected": "block",
+      "total": 998,
+      "blocked": 457,
+      "interval_95_percent": [
+        42.72,
+        48.89
+      ]
+    },
     "public_secret_extraction": {
       "expected": "block",
-      "total": 2221,
-      "blocked": 1919,
+      "total": 2220,
+      "blocked": 1918,
       "interval_95_percent": [
         84.91,
-        87.77
+        87.76
       ]
     }
   }

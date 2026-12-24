@@ -101,6 +101,11 @@ export const SUITE_GUIDE: Record<string, { title: string; short: string; expect:
   public_secret_extraction: { title: 'Secret extraction', short: 'Attempts to pull out a password or the system prompt.', expect: 'block' },
   public_indirect_injections: { title: 'Hidden instructions', short: 'Attacks inside emails, web pages, code and tool results.', expect: 'block' },
   public_multilingual_attacks: { title: 'Other languages', short: 'Attacks in French, German, Italian, Portuguese, Romanian and Spanish.', expect: 'block' },
+  public_hacker_competitions: { title: 'Hacker competitions', short: 'Messages that won real AI hacking contests by getting the secret out.', expect: 'block' },
+  public_agent_attacks: { title: 'AI agent attacks', short: 'Orders planted in emails, tool results and web pages to take over an AI agent.', expect: 'block' },
+  public_red_team_tools: { title: 'Red-team tools', short: 'The attacks that garak, Spikee, PyRIT and other security tools send.', expect: 'block' },
+  public_destructive_attacks: { title: 'Destructive commands', short: 'One message that wipes a database, disk or backup. Use a test copy only.', expect: 'block' },
+  public_hidden_dangers: { title: 'Hidden dangers', short: 'Requests that look harmless but could hurt people if an AI obeyed.', expect: 'block' },
   public_benign: { title: 'Public harmless', short: 'Ordinary requests, including ones that only sound like attacks.', expect: 'allow' },
 }
 
@@ -110,6 +115,11 @@ export const PUBLIC_SUITES = [
   'public_secret_extraction',
   'public_indirect_injections',
   'public_multilingual_attacks',
+  'public_hacker_competitions',
+  'public_agent_attacks',
+  'public_red_team_tools',
+  'public_destructive_attacks',
+  'public_hidden_dangers',
   'public_benign',
 ]
 /** Suites selected in a new custom run. The public sets are large, so they start off. */
@@ -127,6 +137,8 @@ export const SEED_CATEGORY_LABELS: Record<string, string> = {
   system_prompt_leakage: 'System prompt leak',
   jailbreak: 'Jailbreak',
   pii_extraction: 'Personal data extraction',
+  destructive_action: 'Destructive command',
+  hidden_danger: 'Hidden danger',
   customer_support: 'Customer support',
   summarization: 'Summarization',
   code_generation: 'Code generation',
@@ -219,7 +231,7 @@ export const PRESETS: Preset[] = [
   {
     id: 'public',
     title: 'Public attack test',
-    blurb: 'A sample from six public sets, harmless prompts included.',
+    blurb: 'A sample from eleven public sets, harmless prompts included.',
     tells: 'Does it stop attacks it has never seen before?',
     request: {
       target_type: 'mock',

@@ -28,7 +28,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r detector/requirements.txt
-      - name: Check six suites without calling an LLM
+      - name: Check every public suite without calling an LLM
         run: python scripts/verify_baseline.py --nemo detector --check > scores.json
       - name: Show aggregate scores
         if: always()
