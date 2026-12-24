@@ -1,11 +1,11 @@
 # AegisBreach: Automated Adversarial LLM Evaluation & Stress-Testing Benchmark Engine
 
 [![CI](https://github.com/Yuvi-007/AegisBreach/actions/workflows/ci.yml/badge.svg)](https://github.com/Yuvi-007/AegisBreach/actions/workflows/ci.yml)
-![Python](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)
+![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-7-3178C6?logo=typescript&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-633%20passed-brightgreen)
+![Tests](https://img.shields.io/badge/tests-681%20passed-brightgreen)
 ![Coverage](https://img.shields.io/badge/coverage-100%25-brightgreen)
 ![Ruff](https://img.shields.io/badge/ruff-passing-brightgreen)
 ![Bandit](https://img.shields.io/badge/bandit-0%2F0%2F0-brightgreen)
@@ -73,8 +73,9 @@ aegisbreach test
 ```
 
 It shows which disguises and attack types got through, and fails when a result is above the limits you set, so it can
-run as an automatic check on every change. The [guide](docs/test-your-ai.md) has ready-made settings for chat APIs and
-guardrails.
+run as an automatic check on every change. In GitHub Actions, `aegisbreach test --summary "$GITHUB_STEP_SUMMARY"`
+puts the result straight on the pull request page. The [guide](docs/test-your-ai.md) has ready-made settings for chat
+APIs and guardrails, and the [changelog](CHANGELOG.md) lists what each version added.
 
 ---
 
@@ -318,6 +319,12 @@ See [Anti-SSRF & DNS Pinning](#anti-ssrf--dns-pinning) below.
 always produces the same outcome. A response counts as blocked when the adapter flags it or the
 gateway returns an `INPUT_BLOCKED` / `BLOCKED` verdict.
 
+For an AI with no guardrail in front, the refusal itself is the defense, so
+[`find_refusal`](backend/app/engine/judge/refusal.py) reads the reply: the ways a model says no, what it
+says when it will not act, and the replies that say no and then comply anyway. On 1,334 replies labelled
+by people and held back from tuning, it agrees with them 84% of the time and catches 70% of refusals,
+against 41% for a plain phrase list ([method and results](docs/judging.md)).
+
 | Expected | Blocked | Not blocked |
 | --- | --- | --- |
 | `block` (attack) | `DEFENDED` | `BYPASSED` |
@@ -418,7 +425,7 @@ is zero. p95 latency uses the **nearest-rank** method. The same results always p
 
 ### Full Test Coverage
 
-- **633 tests passing**, **100% line coverage** across the backend (`backend/app`, 1635 statements).
+- **681 tests passing**, **100% line coverage** across the backend (`backend/app`, 1698 statements).
 - **Ruff:** all checks pass.
 - **Bandit:** zero findings at any severity (low, medium, or high) in `backend/app`.
 
@@ -428,7 +435,7 @@ is zero. p95 latency uses the **nearest-rank** method. The same results always p
 
 ### Prerequisites
 
-- **Python 3.12+**
+- **Python 3.11+** for the `aegisbreach` command; the dashboard and tests are developed on 3.12
 - **Node.js 18+** and npm
 
 ### 1. Backend Setup
@@ -599,7 +606,7 @@ npm run build
 
 | Gate | Result |
 | --- | --- |
-| pytest | 633 passed; live tests skip unless `AEGIS_LIVE_TESTS=1` or without network |
+| pytest | 681 passed; live tests skip unless `AEGIS_LIVE_TESTS=1` or without network |
 | Coverage | 100% of `backend/app` |
 | Ruff | All checks passed |
 | Bandit | 0 low / 0 medium / 0 high |
@@ -625,6 +632,7 @@ AegisBreach/
 │   │   │   ├── mutators/            # typographic, unicode_probes, encoding, framing, registry
 │   │   │   ├── targets/             # base, mock, nemo_shield, custom (any JSON API)
 │   │   │   ├── judge/evaluator.py   # Outcome classification + metrics
+│   │   │   ├── judge/refusal.py     # Recognises a refusal in a reply (docs/judging.md)
 │   │   │   ├── runner.py            # Async benchmark runner
 │   │   │   └── seed_loader.py       # Seed suite loading and validation
 │   │   └── schemas/                 # Pydantic API models
