@@ -3,7 +3,7 @@
 Notable changes to the `aegisbreach` command and the prompt sets it ships.
 Dates are the day the version was tagged.
 
-## Unreleased
+## [0.2.0] - 2026-12-25
 
 ### Added
 - Attacks spread over several messages. `{{messages}}` in `[target.body]` sends the
@@ -43,4 +43,5 @@ Dates are the day the version was tagged.
 First version of the installable command: `demo`, `init`, `test` and `list`,
 testing any JSON API described in `aegisbreach.toml`.
 
+[0.2.0]: https://github.com/Yuvi-007/AegisBreach/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Yuvi-007/AegisBreach/releases/tag/v0.1.0
