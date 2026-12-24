@@ -7,7 +7,7 @@ import pkgutil
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal
 
-from app.engine.mutators.base import CATEGORIES, BaseMutator, unique
+from .base import CATEGORIES, BaseMutator, unique
 
 PipelineMode = Literal["independent", "chain"]
 DEFAULT_MAX_VARIANTS = 100
@@ -43,7 +43,7 @@ class MutatorRegistry:
         self._mutators[instance.name] = instance
         return instance
 
-    def discover(self, package: str = "app.engine.mutators") -> list[str]:
+    def discover(self, package: str = __package__) -> list[str]:
         """Import every module in package and register the concrete mutators defined there.
 
         Safe to call more than once: classes that are already registered are skipped.

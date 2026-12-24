@@ -15,7 +15,7 @@ def test_reference_and_candidate():
     previous = json.loads(baseline.REFERENCE.read_text())
     candidate = json.loads((root / "docs/public-candidate.json").read_text())
     assert baseline.inputs() == previous["datasets"]
-    assert len(previous["datasets"]) == 6
+    assert len(previous["datasets"]) == 11
     assert not baseline.compare(candidate, previous)
     for report in (previous, candidate):
         assert set(report["suites"]) == set(report["datasets"])

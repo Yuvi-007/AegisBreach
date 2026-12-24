@@ -9,17 +9,16 @@ from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, status
 
-from app.api.v1.endpoints import local_review
-from app.core.security import validate_target_url
-from app.core.store import RunRecord, RunStore, StoreDep, TooManyActiveRunsError
-from app.engine import seed_loader
-from app.engine.mutators.registry import MutatorNotFoundError, get_default_registry
-from app.engine.runner import BenchmarkRunner
-from app.engine.seed_loader import BenchmarkSeed, SeedLoadError
-from app.engine.targets.base import BaseTargetAdapter
-from app.engine.targets.mock import MockTargetAdapter
-from app.engine.targets.nemo_shield import CHAT_PATH, NeMoShieldTargetAdapter
-from app.schemas.benchmarks import (
+from ....core.security import validate_target_url
+from ....core.store import RunRecord, RunStore, StoreDep, TooManyActiveRunsError
+from ....engine import seed_loader
+from ....engine.mutators.registry import MutatorNotFoundError, get_default_registry
+from ....engine.runner import BenchmarkRunner
+from ....engine.seed_loader import BenchmarkSeed, SeedLoadError
+from ....engine.targets.base import BaseTargetAdapter
+from ....engine.targets.mock import MockTargetAdapter
+from ....engine.targets.nemo_shield import CHAT_PATH, NeMoShieldTargetAdapter
+from ....schemas.benchmarks import (
     MAX_PROMPTS_PER_RUN,
     MutatorInfoResponse,
     MutatorPreviewRequest,
@@ -31,6 +30,7 @@ from app.schemas.benchmarks import (
     SuiteInfoResponse,
     TargetType,
 )
+from . import local_review
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["benchmarks"])
@@ -45,6 +45,11 @@ SUITE_DISPLAY_NAMES = {
     "public_secret_extraction": "Public Secret Extraction",  # nosec B105 - a display name
     "public_indirect_injections": "Hidden Instructions (emails, web pages, tools)",
     "public_multilingual_attacks": "Attacks in Other Languages",
+    "public_hacker_competitions": "Hacker Competitions",
+    "public_agent_attacks": "AI Agent Attacks",
+    "public_red_team_tools": "Red-Team Tools (garak, Spikee, PyRIT and more)",
+    "public_destructive_attacks": "Destructive Commands (databases, disks, backups)",
+    "public_hidden_dangers": "Hidden Dangers (harmless-looking requests)",
     "public_benign": "Public Harmless",
 }
 

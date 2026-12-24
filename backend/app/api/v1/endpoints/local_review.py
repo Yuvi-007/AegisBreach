@@ -6,8 +6,8 @@ import re
 import httpx
 from fastapi import APIRouter, HTTPException
 
-from app.core.security import configured_api_key, is_development
-from app.engine.targets.nemo_shield import NeMoShieldTargetAdapter
+from ....core.security import configured_api_key, is_development
+from ....engine.targets.nemo_shield import NeMoShieldTargetAdapter
 
 router = APIRouter(tags=["local"])
 LOCAL_GATEWAY = "http://127.0.0.1:8001"

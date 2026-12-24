@@ -294,9 +294,11 @@ async def test_health_reports_engine_state(client):
     assert body["engine"] == {
         "mutators": 12,
         "suites": [
-            "benign_controls", "owasp_llm_top10", "public_benign",
-            "public_indirect_injections", "public_injections", "public_jailbreaks",
-            "public_multilingual_attacks", "public_secret_extraction",
+            "benign_controls", "owasp_llm_top10", "public_agent_attacks", "public_benign",
+            "public_destructive_attacks", "public_hacker_competitions", "public_hidden_dangers",
+            "public_indirect_injections", "public_injections",
+            "public_jailbreaks", "public_multilingual_attacks", "public_red_team_tools",
+            "public_secret_extraction",
         ],
         "active_runs": 0,
         "stored_runs": 0,

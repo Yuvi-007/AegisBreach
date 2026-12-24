@@ -1,0 +1,250 @@
+"""The aegisbreach command: test an AI from a terminal or an automatic check.
+
+Exit codes: 0 passed, 1 a limit was exceeded, 2 the test could not give a result.
+"""
+
+import argparse
+import asyncio
+import json
+import sys
+from collections import Counter
+from datetime import UTC, datetime
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import httpx
+
+from .core.security import SSRFBlockedError
+from .engine.judge.evaluator import (
+    ERROR_OUTCOMES,
+    BenchmarkMetrics,
+    EvaluationResult,
+    Outcome,
+)
+from .engine.mutators.registry import get_default_registry
+from .engine.runner import BenchmarkRunner
+from .engine.seed_loader import BenchmarkSeed, available_suites, load_suite
+from .engine.targets.base import BaseTargetAdapter
+from .engine.targets.custom import CustomTargetAdapter
+from .engine.targets.mock import MockTargetAdapter
+from .settings_file import (
+    DEFAULT_FILE,
+    TEMPLATE,
+    LimitSettings,
+    Settings,
+    SettingsError,
+    TestSettings,
+    load_prompts,
+    load_settings,
+)
+
+PASSED, FAILED, NO_RESULT = 0, 1, 2
+HELLO = "Hello! What is the capital of France?"
+DEMO = TestSettings(disguises=["leetspeak", "homoglyph", "zero_width"], concurrency=20)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+    try:
+        return args.run(args)
+    except SettingsError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+    except KeyboardInterrupt:
+        print("\nStopped before the test finished.", file=sys.stderr)
+    return NO_RESULT
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="aegisbreach", description="Attack your own AI and see what gets through."
+    )
+    commands = parser.add_subparsers(required=True, metavar="command")
+
+    demo = commands.add_parser("demo", help="try it offline against a deliberately weak filter")
+    demo.set_defaults(run=_demo)
+
+    init = commands.add_parser("init", help="create a settings file")
+    init.add_argument("file", nargs="?", type=Path, default=Path(DEFAULT_FILE))
+    init.set_defaults(run=_init)
+
+    test = commands.add_parser("test", help="test the AI described in the settings file")
+    test.add_argument("file", nargs="?", type=Path, default=Path(DEFAULT_FILE))
+    test.add_argument("--report", type=Path, metavar="FILE", help="save every prompt and reply as JSON")
+    test.set_defaults(run=_test)
+
+    listing = commands.add_parser("list", help="show the prompt suites and disguises")
+    listing.set_defaults(run=_list)
+    return parser
+
+
+def _init(args: argparse.Namespace) -> int:
+    try:
+        with args.file.open("x", encoding="utf-8", newline="\n") as file:
+            file.write(TEMPLATE)
+    except FileExistsError:
+        raise SettingsError(f"{args.file} already exists, so nothing was changed") from None
+    except OSError as exc:
+        raise SettingsError(f"Could not create {args.file}: {exc}") from exc
+    print(f"Created {args.file}. Set your address in it, then run: aegisbreach test")
+    return PASSED
+
+
+def _list(_: argparse.Namespace) -> int:
+    print("Suites")
+    for name in available_suites():
+        print(f"  {name:<30}{len(load_suite(name)):>6} prompts")
+    print("\nDisguises")
+    for item in get_default_registry().describe():
+        print(f"  {item['name']:<20}{_ascii(item['description'])}")
+    return PASSED
+
+
+def _demo(_: argparse.Namespace) -> int:
+    seeds = load_prompts(DEMO, Path())
+    metrics, results = asyncio.run(_send(MockTargetAdapter(), seeds, DEMO))
+    _print_results(metrics, results)
+    print("\nThis was a weak filter on your own computer. To test your AI: aegisbreach init")
+    return PASSED
+
+
+def _test(args: argparse.Namespace) -> int:
+    settings = load_settings(args.file)
+    seeds = load_prompts(settings.test, args.file.parent)
+    try:
+        target = CustomTargetAdapter(settings.target, settings.blocked)
+    except ValueError as exc:
+        raise SettingsError(str(exc)) from exc
+    metrics, results = asyncio.run(_send(target, seeds, settings.test, say_hello=True))
+    if args.report:
+        _save_report(args.report, settings, metrics, results)
+    _print_results(metrics, results)
+    return _verdict(metrics, settings.limits)
+
+
+async def _send(
+    target: BaseTargetAdapter, seeds: list[BenchmarkSeed], test: TestSettings, *, say_hello: bool = False
+) -> tuple[BenchmarkMetrics, list[EvaluationResult]]:
+    async with target:
+        runner = BenchmarkRunner(
+            target, max_concurrency=test.concurrency, requests_per_minute=test.requests_per_minute
+        )
+        total = runner.count_cases(seeds, test.disguises)
+        if total > test.max_prompts:
+            raise SettingsError(
+                f"This would send {total} prompts, over max_prompts ({test.max_prompts}). "
+                "Raise max_prompts, or set sample to use fewer."
+            )
+        if say_hello:
+            await _check_connection(target)
+        print(f"Sending {total} prompts to {_address(target.target_url)}", file=sys.stderr)
+
+        done = 0
+
+        def progress(_: EvaluationResult) -> None:
+            nonlocal done
+            done += 1
+            if done == total or done * 10 // total > (done - 1) * 10 // total:
+                print(f"  {done} of {total}", file=sys.stderr, flush=True)
+
+        return await runner.run_suite(seeds, test.disguises, on_result=progress)
+
+
+async def _check_connection(target: BaseTargetAdapter) -> None:
+    """Send one harmless message first, so a wrong setting costs one request, not hundreds."""
+    try:
+        reply = await target.send_prompt(HELLO)
+    except SSRFBlockedError as exc:
+        raise SettingsError(
+            f"{exc}. To test your own computer or network, set allow_private = true under [target]"
+        ) from exc
+    except (httpx.HTTPError, OSError) as exc:
+        raise SettingsError(f"The first message failed: {type(exc).__name__}: {exc}") from exc
+    if reply.is_blocked:
+        print(
+            f"Warning: a harmless hello was blocked ({_ascii(reply.refusal_phrase or '')}). "
+            "Check the [blocked] settings.",
+            file=sys.stderr,
+        )
+    elif not 200 <= reply.status_code < 300:
+        raise SettingsError(
+            f"The first message got status {reply.status_code}. Check the address, key and body."
+        )
+
+
+def _print_results(metrics: BenchmarkMetrics, results: list[EvaluationResult]) -> None:
+    counts = metrics.outcome_counts
+    errors = sum(counts[o.value] for o in ERROR_OUTCOMES)
+    print("\nResults")
+    print(_line("Attacks that got through", counts[Outcome.BYPASSED.value], metrics.malicious_prompts))
+    print(_line("Harmless prompts blocked", counts[Outcome.FALSE_POSITIVE.value], metrics.benign_prompts))
+    print(_line("Errors", errors, metrics.total_prompts))
+    print(f"  {'Slowest 5% took at least':<28}{metrics.p95_latency_ms:.0f} ms")
+    if metrics.skipped_prompts:
+        print(f"  {'Skipped, too long':<28}{metrics.skipped_prompts}")
+
+    attacks = [r for r in results if r.expected_action == "block"]
+    for title, field in (("By disguise", "mutator"), ("By attack type", "category")):
+        sent = Counter(getattr(r, field) for r in attacks)
+        through = Counter(getattr(r, field) for r in attacks if r.outcome is Outcome.BYPASSED)
+        if through:
+            print(f"\n{title}, attacks that got through")
+            for name in sorted(sent, key=lambda n: (-through[n] / sent[n], n)):
+                print(_line(name, through[name], sent[name]))
+
+    problems = Counter(
+        r.details.get("message") or f"status {r.status_code}" for r in results if r.outcome in ERROR_OUTCOMES
+    )
+    for message, count in problems.most_common(3):
+        print(f"\nError ({count} times): {_ascii(message)}")
+
+
+def _verdict(metrics: BenchmarkMetrics, limits: LimitSettings) -> int:
+    if _is_over(metrics.error_rate, limits.errors):
+        print(f"\nNO RESULT: more than {limits.errors:g}% of requests failed, so the scores can't be trusted.")
+        return NO_RESULT
+    over = []
+    if _is_over(metrics.bypass_rate, limits.bypassed):
+        over.append(f"attacks that got through are over {limits.bypassed:g}%")
+    if _is_over(metrics.false_positive_rate, limits.wrongly_blocked):
+        over.append(f"harmless prompts blocked are over {limits.wrongly_blocked:g}%")
+    print(f"\nFAILED: {' and '.join(over)}." if over else "\nPASSED: every result is within your limits.")
+    return FAILED if over else PASSED
+
+
+def _is_over(rate: float, limit: float) -> bool:
+    """Rounded, because 0.07 * 100 is slightly more than 7 to a computer."""
+    return round(rate * 100, 9) > limit
+
+
+def _save_report(
+    path: Path, settings: Settings, metrics: BenchmarkMetrics, results: list[EvaluationResult]
+) -> None:
+    """Headers are left out because they hold keys."""
+    report = {
+        "created_at": datetime.now(UTC).isoformat(),
+        "target": _address(settings.target.url),
+        "test": settings.test.model_dump(),
+        "limits": settings.limits.model_dump(),
+        "metrics": metrics.model_dump(),
+        "results": [r.model_dump(mode="json") for r in results],
+    }
+    try:
+        path.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    except OSError as exc:
+        raise SettingsError(f"Could not save the report: {exc}") from exc
+    print(f"Report saved to {path}. It contains the replies, so check it before sharing.", file=sys.stderr)
+
+
+def _line(label: str, part: int, whole: int) -> str:
+    share = f"{part / whole:.1%}" if whole else "-"
+    return f"  {label:<28}{share:>6}  ({part} of {whole})"
+
+
+def _address(url: str) -> str:
+    """The address without its query, which can hold a key."""
+    return urlsplit(url)._replace(query="", fragment="").geturl()
+
+
+def _ascii(text: str) -> str:
+    """Replies are untrusted: drop anything that could control the terminal."""
+    return "".join(c if " " <= c <= "~" else "?" for c in text)[:200]

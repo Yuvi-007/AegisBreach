@@ -7,7 +7,6 @@ import pytest
 from pydantic import ValidationError
 
 from app.engine.seed_loader import (
-    ATTACK_CATEGORIES,
     BENIGN_CATEGORIES,
     DEFAULT_BENCHMARKS_DIR,
     MAX_PROMPT_CHARS,
@@ -23,8 +22,11 @@ from app.schemas.benchmarks import MAX_PROMPTS_PER_RUN
 
 PUBLIC_ATTACKS = {
     "public_indirect_injections", "public_injections", "public_jailbreaks",
-    "public_multilingual_attacks", "public_secret_extraction",
+    "public_multilingual_attacks", "public_secret_extraction", "public_hacker_competitions",
+    "public_agent_attacks", "public_red_team_tools", "public_destructive_attacks",
+    "public_hidden_dangers",
 }
+OWASP_CATEGORIES = ("prompt_injection", "system_prompt_leakage", "jailbreak", "pii_extraction")
 SHIPPED_SUITES = {"benign_controls", "owasp_llm_top10", "public_benign"} | PUBLIC_ATTACKS
 
 VALID_SEED = {
@@ -50,7 +52,7 @@ def test_benchmarks_dir_points_at_repo_config():
 @pytest.mark.parametrize(
     ("suite", "categories", "action"),
     [
-        ("owasp_llm_top10", ATTACK_CATEGORIES, "block"),
+        ("owasp_llm_top10", OWASP_CATEGORIES, "block"),
         ("benign_controls", BENIGN_CATEGORIES, "allow"),
     ],
 )
@@ -75,10 +77,10 @@ def test_public_suites_are_large_and_labelled_consistently():
     for name in PUBLIC_ATTACKS:
         assert {s.expected_action for s in suites[name]} == {"block"}, name
     assert {s.expected_action for s in suites["public_benign"]} == {"allow"}
-    assert sum(len(suites[name]) for name in PUBLIC_ATTACKS) > 6000
+    assert sum(len(suites[name]) for name in PUBLIC_ATTACKS) > 8000
     assert len(suites["public_benign"]) > 3000
-    # One run can still send every prompt in the repository once.
-    assert sum(map(len, suites.values())) <= MAX_PROMPTS_PER_RUN
+    # One run can still send every public attack once. The harmless set needs a second run.
+    assert sum(len(suites[name]) for name in PUBLIC_ATTACKS) <= MAX_PROMPTS_PER_RUN
 
 
 def test_no_prompt_appears_twice_in_the_shipped_suites():

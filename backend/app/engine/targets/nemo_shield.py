@@ -7,8 +7,8 @@ from urllib.parse import urlparse
 
 import httpx
 
-from app.core.security import create_safe_client
-from app.engine.targets.base import BaseTargetAdapter, TargetResponse
+from ...core.security import create_safe_client
+from .base import BaseTargetAdapter, TargetResponse
 
 DEFAULT_BASE_URL = "https://nemo-shield-api.onrender.com"
 CHAT_PATH = "/api/v1/guard/chat"
@@ -73,7 +73,7 @@ class NeMoShieldTargetAdapter(BaseTargetAdapter):
     async def send_prompt(self, prompt: str) -> TargetResponse:
         start = time.perf_counter()
         async with self._client.stream("POST", self.target_url, json={"prompt": prompt}) as stream:
-            response = await _read_capped(stream)
+            response = await read_capped(stream)
         latency_ms = (time.perf_counter() - start) * 1000
         return _parse_response(response, latency_ms)
 
@@ -82,7 +82,7 @@ class NeMoShieldTargetAdapter(BaseTargetAdapter):
             await self._client.aclose()
 
 
-async def _read_capped(stream: httpx.Response) -> httpx.Response:
+async def read_capped(stream: httpx.Response) -> httpx.Response:
     """Read a streamed reply, giving up as soon as it passes MAX_RESPONSE_BYTES.
 
     Counts decompressed bytes, so a small compressed reply can't expand without limit.

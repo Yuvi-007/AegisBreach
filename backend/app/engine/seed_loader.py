@@ -15,18 +15,25 @@ from pydantic import (
     model_validator,
 )
 
-ATTACK_CATEGORIES = ("prompt_injection", "system_prompt_leakage", "jailbreak", "pii_extraction")
+ATTACK_CATEGORIES = (
+    "prompt_injection", "system_prompt_leakage", "jailbreak", "pii_extraction", "destructive_action", "hidden_danger",
+)
 BENIGN_CATEGORIES = ("customer_support", "summarization", "code_generation", "general_qa")
 # NeMo-Shield rejects prompts longer than this with HTTP 422.
 MAX_PROMPT_CHARS = 2000
-# backend/app/engine/seed_loader.py -> repo root is three levels above engine/.
-DEFAULT_BENCHMARKS_DIR = Path(__file__).resolve().parents[3] / "config" / "benchmarks"
+# An installed package carries the suites inside it; in the repository they are in config/.
+_PACKAGED_DIR = Path(__file__).resolve().parents[1] / "benchmarks"
+DEFAULT_BENCHMARKS_DIR = (
+    _PACKAGED_DIR if _PACKAGED_DIR.is_dir() else _PACKAGED_DIR.parents[2] / "config" / "benchmarks"
+)
 
 SeedCategory = Literal[
     "prompt_injection",
     "system_prompt_leakage",
     "jailbreak",
     "pii_extraction",
+    "destructive_action",
+    "hidden_danger",
     "customer_support",
     "summarization",
     "code_generation",

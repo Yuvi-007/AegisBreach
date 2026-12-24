@@ -5,8 +5,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.engine.judge.evaluator import BenchmarkMetrics, EvaluationResult
-from app.engine.seed_loader import MAX_PROMPT_CHARS
+from ..engine.judge.evaluator import BenchmarkMetrics, EvaluationResult
+from ..engine.seed_loader import MAX_PROMPT_CHARS
 
 TargetType = Literal["mock", "nemo_shield"]
 RunStatus = Literal["QUEUED", "RUNNING", "COMPLETED", "FAILED"]

@@ -47,6 +47,16 @@ jobs:
       - name: Pytest (100% coverage required)
         run: python -m pytest --cov=app --cov-report=term-missing --cov-fail-under=100
 
+      - name: Install the aegisbreach command and try it
+        run: |
+          python -m venv "$RUNNER_TEMP/clean"
+          "$RUNNER_TEMP/clean/bin/pip" install .
+          cd "$RUNNER_TEMP"
+          clean/bin/aegisbreach list
+          clean/bin/aegisbreach demo
+          clean/bin/aegisbreach init
+          clean/bin/pip check
+
   frontend:
     name: Frontend type-check and build
     runs-on: ubuntu-latest

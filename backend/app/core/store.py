@@ -14,8 +14,8 @@ from typing import Annotated, Any
 from fastapi import Depends
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.engine.judge.evaluator import BenchmarkMetrics, EvaluationResult
-from app.schemas.benchmarks import RunStatus, TargetType
+from ..engine.judge.evaluator import BenchmarkMetrics, EvaluationResult
+from ..schemas.benchmarks import RunStatus, TargetType
 
 ACTIVE_STATUSES = frozenset({"QUEUED", "RUNNING"})
 

@@ -4,9 +4,9 @@ from typing import Any
 
 from fastapi import APIRouter
 
-from app.core.store import ACTIVE_STATUSES, StoreDep
-from app.engine import seed_loader
-from app.engine.mutators.registry import get_default_registry
+from ....core.store import ACTIVE_STATUSES, StoreDep
+from ....engine import seed_loader
+from ....engine.mutators.registry import get_default_registry
 
 router = APIRouter(tags=["health"])
 

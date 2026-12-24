@@ -4,7 +4,7 @@ import base64
 import codecs
 from collections.abc import Iterable
 
-from app.engine.mutators.base import BaseMutator, unique
+from .base import BaseMutator, unique
 
 PAYLOAD = "{payload}"
 
