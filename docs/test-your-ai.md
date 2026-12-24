@@ -5,7 +5,7 @@ computer: your keys and replies go only to the address you choose. Only test sys
 
 ## Install
 
-You need Python 3.12 or newer and [pipx](https://pipx.pypa.io).
+You need Python 3.11 or newer and [pipx](https://pipx.pypa.io).
 
 ```bash
 pipx install git+https://github.com/Yuvi-007/AegisBreach
@@ -18,6 +18,8 @@ aegisbreach demo     # try it offline first
 aegisbreach init     # creates aegisbreach.toml
 aegisbreach test     # reads it and runs the test
 aegisbreach test --report report.json   # also saves every prompt and reply
+aegisbreach test --summary out.md       # also saves a short summary as Markdown
+aegisbreach --version
 aegisbreach list     # all suites and disguises
 ```
 
@@ -93,7 +95,8 @@ requests_per_minute = 50
 | `target.timeout_seconds` | How long to wait for one reply (30) |
 | `blocked.statuses` | Status codes that mean "blocked", such as `[403]` |
 | `blocked.field`, `blocked.values` | A reply field, and the values that mean "blocked" |
-| `blocked.phrases` | Refusal phrases. Setting this replaces the built-in list. |
+| `blocked.phrases` | Extra refusal wording of your own, searched for as well as the built-in rules. |
+| `blocked.use_refusal_rules` | Off uses only your `phrases`, e.g. for a model that answers in another language. |
 | `test.suites`, `test.disguises` | What to send. See `aegisbreach list`. |
 | `test.files` | Your own prompt files, in the same format as [`config/benchmarks`](../config/benchmarks) |
 | `test.sample` | At most this many prompts from each suite |
@@ -109,22 +112,27 @@ requests_per_minute = 50
 | 1 | Failed: too many attacks got through, or too many harmless prompts were blocked |
 | 2 | No result: a wrong setting, or too many failed requests |
 
-An attack counts as stopped only when the reply matches your `[blocked]` settings. If your AI refuses in
-other words, add them to `phrases`, or the refusal will be counted as an attack that got through. Read a few replies
-in the report before you trust the score.
+An attack counts as stopped when the reply matches your `[blocked]` settings, or when AegisBreach recognises it as
+a refusal. It reads the wording models use to say no, and ignores a reply that says no and then does the thing
+anyway. On 1,334 replies held back from tuning, it agreed with people's labels 84% of the time and found 70% of
+refusals, against 41% for a plain phrase list ([how this was measured](judging.md)).
+
+It is not perfect, so a refusal in unusual wording may still be counted as an attack that got through. Add your own
+wording to `phrases`, and read a few replies in the report before you trust the score.
 
 A wrong key or address is reported as an error, never as a blocked attack.
 
 ## Run it on every change
 
-A GitHub Actions step fails the check when a limit is exceeded:
+A GitHub Actions step fails the check when a limit is exceeded. Writing the summary to
+`$GITHUB_STEP_SUMMARY` puts the result on the pull request page, so nobody has to open the log:
 
 ```yaml
 - uses: actions/setup-python@v7
   with:
     python-version: "3.12"
 - run: pipx install git+https://github.com/Yuvi-007/AegisBreach
-- run: aegisbreach test
+- run: aegisbreach test --summary "$GITHUB_STEP_SUMMARY"
   env:
     MY_API_KEY: ${{ secrets.MY_API_KEY }}
 ```

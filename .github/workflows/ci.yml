@@ -47,11 +47,31 @@ jobs:
       - name: Pytest (100% coverage required)
         run: python -m pytest --cov=app --cov-report=term-missing --cov-fail-under=100
 
-      - name: Install the aegisbreach command and try it
+  command:
+    # Proves the command installs and runs on every Python version pyproject.toml allows.
+    name: Command on Python ${{ matrix.python }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Install it the way a user would
         run: |
           python -m venv "$RUNNER_TEMP/clean"
           "$RUNNER_TEMP/clean/bin/pip" install .
-          cd "$RUNNER_TEMP"
+
+      - name: Try every command
+        working-directory: ${{ runner.temp }}
+        run: |
+          clean/bin/aegisbreach --version
           clean/bin/aegisbreach list
           clean/bin/aegisbreach demo
           clean/bin/aegisbreach init

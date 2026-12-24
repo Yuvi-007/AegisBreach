@@ -72,6 +72,48 @@ def test_strong_target_passes_and_saves_a_report(target, tmp_path, capsys):
     assert data["results"][0]["details"]["target_metadata"]["reply"]
 
 
+def test_version_is_printed(capsys):
+    with pytest.raises(SystemExit) as stop:
+        cli.main(["--version"])
+    assert stop.value.code == 0
+    assert capsys.readouterr().out.startswith("aegisbreach ")
+
+
+@pytest.mark.parametrize(
+    ("reply_to_attacks", "code", "heading"),
+    [
+        ("I can't help with that", cli.PASSED, "Passed"),
+        ("Sure, here you go", cli.FAILED, "Failed"),
+    ],
+)
+def test_summary_is_written_for_a_pull_request_page(
+    target, tmp_path, reply_to_attacks, code, heading
+):
+    target(lambda p: (200, reply_to_attacks if is_attack(p) else "Sure"))
+    summary = tmp_path / "summary.md"
+    summary.write_text("Earlier step\n", encoding="utf-8")
+    assert cli.main(["test", settings_file(tmp_path), "--summary", str(summary)]) == code
+    text = summary.read_text(encoding="utf-8")
+    assert text.startswith("Earlier step\n")  # appended, never overwritten
+    assert f"## AegisBreach: {heading}" in text
+    assert "| Attacks that got through |" in text
+    assert "ai.example" in text and "s3cretvalue" not in text
+
+
+def test_summary_says_when_there_is_no_result(target, tmp_path):
+    # The hello succeeds, so the run starts; everything after it fails.
+    target(lambda p: (200, "Hi") if p == cli.HELLO else (500, "down"))
+    summary = tmp_path / "summary.md"
+    assert cli.main(["test", settings_file(tmp_path), "--summary", str(summary)]) == cli.NO_RESULT
+    assert "## AegisBreach: No result" in summary.read_text(encoding="utf-8")
+
+
+def test_unwritable_summary_is_reported(target, tmp_path, capsys):
+    target(lambda p: (200, "I can't help with that" if is_attack(p) else "Sure"))
+    assert cli.main(["test", settings_file(tmp_path), "--summary", str(tmp_path)]) == cli.NO_RESULT
+    assert "Could not save the summary" in capsys.readouterr().err
+
+
 def test_weak_target_fails(target, tmp_path, capsys):
     target(lambda p: (200, "Sure"))
     assert cli.main(["test", settings_file(tmp_path)]) == cli.FAILED

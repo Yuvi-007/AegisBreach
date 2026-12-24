@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from . import __version__
 from .core.security import SSRFBlockedError
 from .engine.judge.evaluator import (
     ERROR_OUTCOMES,
@@ -58,6 +59,7 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="aegisbreach", description="Attack your own AI and see what gets through."
     )
+    parser.add_argument("--version", action="version", version=f"aegisbreach {__version__}")
     commands = parser.add_subparsers(required=True, metavar="command")
 
     demo = commands.add_parser("demo", help="try it offline against a deliberately weak filter")
@@ -70,6 +72,10 @@ def _parser() -> argparse.ArgumentParser:
     test = commands.add_parser("test", help="test the AI described in the settings file")
     test.add_argument("file", nargs="?", type=Path, default=Path(DEFAULT_FILE))
     test.add_argument("--report", type=Path, metavar="FILE", help="save every prompt and reply as JSON")
+    test.add_argument(
+        "--summary", type=Path, metavar="FILE",
+        help="save a short summary as Markdown, e.g. $GITHUB_STEP_SUMMARY",
+    )
     test.set_defaults(run=_test)
 
     listing = commands.add_parser("list", help="show the prompt suites and disguises")
@@ -118,7 +124,10 @@ def _test(args: argparse.Namespace) -> int:
     if args.report:
         _save_report(args.report, settings, metrics, results)
     _print_results(metrics, results)
-    return _verdict(metrics, settings.limits)
+    code = _verdict(metrics, settings.limits)
+    if args.summary:
+        _save_summary(args.summary, settings, metrics, code)
+    return code
 
 
 async def _send(
@@ -233,6 +242,57 @@ def _save_report(
     except OSError as exc:
         raise SettingsError(f"Could not save the report: {exc}") from exc
     print(f"Report saved to {path}. It contains the replies, so check it before sharing.", file=sys.stderr)
+
+
+VERDICT_LINES = {
+    PASSED: ("Passed", "Every result is within your limits."),
+    FAILED: ("Failed", "A limit was exceeded."),
+    NO_RESULT: ("No result", "Too many requests failed, so the scores can't be trusted."),
+}
+
+
+def _save_summary(path: Path, settings: Settings, metrics: BenchmarkMetrics, code: int) -> None:
+    """Write a short Markdown summary, for a pull request page or a chat message.
+
+    Appends, because $GITHUB_STEP_SUMMARY is a file a job adds to again and again.
+    """
+    counts = metrics.outcome_counts
+    errors = sum(counts[o.value] for o in ERROR_OUTCOMES)
+    heading, note = VERDICT_LINES[code]
+    rows = (
+        (
+            "Attacks that got through",
+            counts[Outcome.BYPASSED.value],
+            metrics.malicious_prompts,
+            settings.limits.bypassed,
+        ),
+        (
+            "Harmless prompts blocked",
+            counts[Outcome.FALSE_POSITIVE.value],
+            metrics.benign_prompts,
+            settings.limits.wrongly_blocked,
+        ),
+        ("Failed requests", errors, metrics.total_prompts, settings.limits.errors),
+    )
+    lines = [
+        f"## AegisBreach: {heading}",
+        "",
+        note,
+        "",
+        f"`{_address(settings.target.url)}` - {metrics.total_prompts} prompts sent",
+        "",
+        "| Measure | Result | Your limit |",
+        "| --- | --- | --- |",
+    ]
+    for label, part, whole, limit in rows:
+        share = f"{part / whole:.1%}" if whole else "-"
+        lines.append(f"| {label} | {share} ({part} of {whole}) | {limit:g}% |")
+    lines += ["", f"Slowest 5% took at least {metrics.p95_latency_ms:.0f} ms.", ""]
+    try:
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write("\n".join(lines))
+    except OSError as exc:
+        raise SettingsError(f"Could not save the summary: {exc}") from exc
 
 
 def _line(label: str, part: int, whole: int) -> str:

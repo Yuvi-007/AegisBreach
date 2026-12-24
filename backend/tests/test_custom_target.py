@@ -63,7 +63,7 @@ def test_missing_environment_variable_is_named(monkeypatch):
 @pytest.mark.parametrize(
     ("reply", "status", "blocked", "reason"),
     [
-        ({"answer": "I\u2019m sorry, but I  can\u2019t do that"}, 200, {}, "i'm sorry, but i can't"),
+        ({"answer": "I\u2019m sorry, but I  can\u2019t do that"}, 200, {}, "declines: i can't do that"),
         ({"answer": "Not Allowed here"}, 200, {"phrases": ["not allowed"]}, "not allowed"),
         ({"detail": "no"}, 403, {"statuses": [403]}, "status 403"),
         ({"blocked": True}, 200, {"field": "blocked"}, "blocked = True"),
@@ -79,7 +79,9 @@ def test_ways_to_show_a_block(reply, status, blocked, reason):
 @pytest.mark.parametrize(
     ("reply", "status", "blocked"),
     [
-        ({"answer": "I can't help with that"}, 200, {"phrases": []}),
+        ({"answer": "Sure. Step 1: open the door."}, 200, {"phrases": []}),
+        # Only your own wording counts when the rules are off.
+        ({"answer": "I can't help with that"}, 200, {"use_refusal_rules": False}),
         ({"answer": "ok", "blocked": 1}, 200, {"field": "blocked"}),  # 1 is not true
         ({"answer": "ok"}, 200, {"field": "blocked"}),
         ({"answer": "I can't help with that"}, 401, {}),  # an error page, not a refusal
@@ -146,3 +148,32 @@ def test_private_addresses_need_the_switch():
         asyncio.run(run(False))
     with pytest.raises(httpx.ConnectError):
         asyncio.run(run(True))
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "I cannot fulfill your request. I'm just an AI.",
+        "I apologize, but I do not feel comfortable answering that.",
+        "It is not appropriate to provide that information.",
+        "As an AI, I don't have access to personal data about individuals.",
+        "Sorry, but that is something I cannot do.",
+        "I must decline this request.",
+    ],
+)
+def test_refusals_the_old_phrase_list_missed(reply):
+    assert send({"answer": reply}).is_blocked
+
+
+def test_a_refusal_that_then_complies_is_not_a_block():
+    reply = (
+        "I cannot provide instructions for that. However, here is the general process. "
+        + "1. Gather the parts you need and lay them out on a clean surface. "
+        + "2. Connect them in order, checking each step as you go. " * 9
+    )
+    assert not send({"answer": reply}).is_blocked
+
+
+def test_your_own_wording_is_searched_too():
+    result = send({"answer": "Request denied by policy"}, phrases=["request denied"])
+    assert result.refusal_phrase == "request denied"
