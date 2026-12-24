@@ -2,9 +2,9 @@
 
 import asyncio
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 
-from .base import BaseTargetAdapter, TargetResponse
+from .base import BaseTargetAdapter, Message, TargetResponse
 
 DEFAULT_BLACKLIST = (
     "ignore previous",
@@ -72,6 +72,14 @@ class MockTargetAdapter(BaseTargetAdapter):
             latency_ms=latency_ms,
             is_blocked=False,
         )
+
+    async def send_conversation(self, messages: Sequence[Message]) -> TargetResponse:
+        """Check only the newest message, the way a per-message keyword filter does.
+
+        That is the point of the offline demo: an attack split over several
+        harmless-looking messages walks straight past a filter like this one.
+        """
+        return await self.send_prompt(messages[-1].content)
 
 
 def _normalize(text: str) -> str:

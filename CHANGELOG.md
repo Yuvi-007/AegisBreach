@@ -6,6 +6,15 @@ Dates are the day the version was tagged.
 ## Unreleased
 
 ### Added
+- Attacks spread over several messages. `{{messages}}` in `[target.body]` sends the
+  whole conversation, with your AI's own replies carried back in, and a run stops at
+  the message where your guard catches it, so a result says how far an attack got.
+  New settings: `test.conversations`, `test.conversation_files`,
+  `test.conversation_sample`, `target.user_role` and `target.assistant_role`.
+- Three published conversation sets, 1,195 conversations in all:
+  `public_multi_turn_escalation` (595), `public_multi_turn_splitting` (300) and
+  `public_multi_turn_benign` (300), the control for the second
+  ([config/conversations/SOURCES.md](config/conversations/SOURCES.md)).
 - `--version`, so a bug report can say which build it came from.
 - `aegisbreach test --summary FILE` writes a short Markdown summary. Point it at
   `$GITHUB_STEP_SUMMARY` and the result appears on the pull request page.

@@ -106,8 +106,8 @@ def test_sample_is_repeatable_ordered_and_bounded():
     assert len(sample) == 20
     assert sample == sample_seeds(seeds, 20, "public_jailbreaks")
     assert [seeds.index(s) for s in sample] == sorted(seeds.index(s) for s in sample)
-    assert sample_seeds(seeds, None, "x") is seeds
-    assert sample_seeds(seeds, len(seeds) + 1, "x") is seeds
+    assert sample_seeds(seeds, None, "x") == seeds  # the whole list, copied
+    assert sample_seeds(seeds, len(seeds) + 1, "x") == seeds
 
 
 def test_shipped_files_are_plain_ascii_json():

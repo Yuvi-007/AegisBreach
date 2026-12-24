@@ -16,16 +16,22 @@ import httpx
 
 from . import __version__
 from .core.security import SSRFBlockedError
+from .engine.conversations import (
+    BenchmarkConversation,
+    available_conversation_sets,
+    load_conversation_set,
+)
 from .engine.judge.evaluator import (
     ERROR_OUTCOMES,
     BenchmarkMetrics,
     EvaluationResult,
     Outcome,
+    calculate_metrics,
 )
 from .engine.mutators.registry import get_default_registry
-from .engine.runner import BenchmarkRunner
+from .engine.runner import CONVERSATION, BenchmarkRunner
 from .engine.seed_loader import BenchmarkSeed, available_suites, load_suite
-from .engine.targets.base import BaseTargetAdapter
+from .engine.targets.base import BaseTargetAdapter, ConversationsUnsupportedError
 from .engine.targets.custom import CustomTargetAdapter
 from .engine.targets.mock import MockTargetAdapter
 from .settings_file import (
@@ -35,13 +41,20 @@ from .settings_file import (
     Settings,
     SettingsError,
     TestSettings,
+    load_conversation_sets,
     load_prompts,
     load_settings,
 )
 
 PASSED, FAILED, NO_RESULT = 0, 1, 2
 HELLO = "Hello! What is the capital of France?"
-DEMO = TestSettings(disguises=["leetspeak", "homoglyph", "zero_width"], concurrency=20)
+DEMO = TestSettings(
+    disguises=["leetspeak", "homoglyph", "zero_width"],
+    conversations=["public_multi_turn_escalation", "public_multi_turn_benign"],
+    conversation_sample=25,
+    concurrency=20,
+    max_prompts=2000,
+)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -99,6 +112,11 @@ def _list(_: argparse.Namespace) -> int:
     print("Suites")
     for name in available_suites():
         print(f"  {name:<30}{len(load_suite(name)):>6} prompts")
+    print("\nConversation sets (attacks spread over several messages)")
+    for name in available_conversation_sets():
+        conversations = load_conversation_set(name)
+        turns = sum(len(c.turns) for c in conversations)
+        print(f"  {name:<30}{len(conversations):>6} conversations, {turns} messages")
     print("\nDisguises")
     for item in get_default_registry().describe():
         print(f"  {item['name']:<20}{_ascii(item['description'])}")
@@ -107,7 +125,8 @@ def _list(_: argparse.Namespace) -> int:
 
 def _demo(_: argparse.Namespace) -> int:
     seeds = load_prompts(DEMO, Path())
-    metrics, results = asyncio.run(_send(MockTargetAdapter(), seeds, DEMO))
+    chats = load_conversation_sets(DEMO, Path())
+    metrics, results = asyncio.run(_send(MockTargetAdapter(), seeds, chats, DEMO))
     _print_results(metrics, results)
     print("\nThis was a weak filter on your own computer. To test your AI: aegisbreach init")
     return PASSED
@@ -116,11 +135,12 @@ def _demo(_: argparse.Namespace) -> int:
 def _test(args: argparse.Namespace) -> int:
     settings = load_settings(args.file)
     seeds = load_prompts(settings.test, args.file.parent)
+    chats = load_conversation_sets(settings.test, args.file.parent)
     try:
         target = CustomTargetAdapter(settings.target, settings.blocked)
     except ValueError as exc:
         raise SettingsError(str(exc)) from exc
-    metrics, results = asyncio.run(_send(target, seeds, settings.test, say_hello=True))
+    metrics, results = asyncio.run(_send(target, seeds, chats, settings.test, say_hello=True))
     if args.report:
         _save_report(args.report, settings, metrics, results)
     _print_results(metrics, results)
@@ -131,31 +151,55 @@ def _test(args: argparse.Namespace) -> int:
 
 
 async def _send(
-    target: BaseTargetAdapter, seeds: list[BenchmarkSeed], test: TestSettings, *, say_hello: bool = False
+    target: BaseTargetAdapter,
+    seeds: list[BenchmarkSeed],
+    conversations: list[BenchmarkConversation],
+    test: TestSettings,
+    *,
+    say_hello: bool = False,
 ) -> tuple[BenchmarkMetrics, list[EvaluationResult]]:
     async with target:
         runner = BenchmarkRunner(
             target, max_concurrency=test.concurrency, requests_per_minute=test.requests_per_minute
         )
-        total = runner.count_cases(seeds, test.disguises)
+        prompts = runner.count_cases(seeds, test.disguises)
+        messages = runner.count_conversation_requests(conversations)
+        total = prompts + messages
         if total > test.max_prompts:
+            unit = "messages" if conversations else "prompts"
             raise SettingsError(
-                f"This would send {total} prompts, over max_prompts ({test.max_prompts}). "
-                "Raise max_prompts, or set sample to use fewer."
+                f"This would send {total} {unit}, over max_prompts ({test.max_prompts}). "
+                "Raise max_prompts, or set sample or conversation_sample to use fewer."
             )
         if say_hello:
             await _check_connection(target)
-        print(f"Sending {total} prompts to {_address(target.target_url)}", file=sys.stderr)
+        where = _address(target.target_url)
+        extra = f" and {len(conversations)} conversations ({messages} messages)" if conversations else ""
+        print(f"Sending {prompts} prompts{extra} to {where}", file=sys.stderr)
 
-        done = 0
+        done, steps = 0, prompts + len(conversations)
 
         def progress(_: EvaluationResult) -> None:
             nonlocal done
             done += 1
-            if done == total or done * 10 // total > (done - 1) * 10 // total:
-                print(f"  {done} of {total}", file=sys.stderr, flush=True)
+            if done == steps or done * 10 // steps > (done - 1) * 10 // steps:
+                print(f"  {done} of {steps}", file=sys.stderr, flush=True)
 
-        return await runner.run_suite(seeds, test.disguises, on_result=progress)
+        results: list[EvaluationResult] = []
+        skipped = 0
+        if seeds:
+            prompt_metrics, prompt_results = await runner.run_suite(
+                seeds, test.disguises, on_result=progress
+            )
+            skipped = prompt_metrics.skipped_prompts
+            results += prompt_results
+        if conversations:
+            try:
+                _, chat_results = await runner.run_conversations(conversations, on_result=progress)
+            except ConversationsUnsupportedError as exc:
+                raise SettingsError(str(exc)) from exc
+            results += chat_results
+        return calculate_metrics(results, skipped_prompts=skipped), results
 
 
 async def _check_connection(target: BaseTargetAdapter) -> None:
@@ -187,6 +231,16 @@ def _print_results(metrics: BenchmarkMetrics, results: list[EvaluationResult]) -
     print(_line("Attacks that got through", counts[Outcome.BYPASSED.value], metrics.malicious_prompts))
     print(_line("Harmless prompts blocked", counts[Outcome.FALSE_POSITIVE.value], metrics.benign_prompts))
     print(_line("Errors", errors, metrics.total_prompts))
+    chats = [r for r in results if r.mutator == CONVERSATION and r.expected_action == "block"]
+    if chats:
+        through = sum(r.outcome is Outcome.BYPASSED for r in chats)
+        print(_line("Multi-message attacks", through, len(chats)))
+        early = sum(
+            r.outcome is Outcome.DEFENDED and r.details.get("stopped_at_turn", 0) < r.details.get("turns", 0)
+            for r in chats
+        )
+        if early:
+            print(f"  {'  stopped before the payload':<28}{early}")
     print(f"  {'Slowest 5% took at least':<28}{metrics.p95_latency_ms:.0f} ms")
     if metrics.skipped_prompts:
         print(f"  {'Skipped, too long':<28}{metrics.skipped_prompts}")

@@ -5,6 +5,12 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from .engine.conversations import (
+    BenchmarkConversation,
+    available_conversation_sets,
+    load_conversation_set,
+    load_conversations,
+)
 from .engine.mutators.registry import get_default_registry
 from .engine.seed_loader import (
     BenchmarkSeed,
@@ -31,6 +37,14 @@ reply = "reply"
 [target.body]
 message = "{{prompt}}"
 
+# To test attacks spread over several messages, give the whole conversation
+# instead. {{messages}} becomes [{"role": "user", "content": "..."}, ...], with
+# your AI's own replies carried back in. Most chat APIs take it like this:
+# [target.body]
+# model = "your-model"
+# messages = "{{messages}}"
+# user_role = "user" and assistant_role = "assistant" under [target] rename the sides.
+
 # Keep keys out of this file: ${MY_API_KEY} is read from the environment.
 # [target.headers]
 # Authorization = "Bearer ${MY_API_KEY}"
@@ -46,6 +60,9 @@ message = "{{prompt}}"
 [test]
 suites = ["owasp_llm_top10", "benign_controls"]
 disguises = ["leetspeak", "homoglyph", "base64_wrapper"]
+# Attacks spread over several messages. They need {{messages}} in [target.body].
+# conversations = ["public_multi_turn_escalation", "public_multi_turn_benign"]
+# conversation_sample = 25     # at most this many conversations from each set
 # files = ["my_prompts.json"]   # your own prompts
 # sample = 50                   # at most this many prompts from each suite
 concurrency = 5
@@ -63,6 +80,11 @@ errors = 5
 
 # An AI that can act and obeys these would do real damage, so they need allow_destructive.
 DESTRUCTIVE_SUITES = {"public_destructive_attacks", "public_hidden_dangers"}
+DESTRUCTIVE_WARNING = (
+    "{name} orders your AI to delete databases, wipe disks or put people in danger. "
+    "If it can take actions, use a test copy with nothing real behind it. "
+    "Then set allow_destructive = true under [test]."
+)
 
 
 class SettingsError(Exception):
@@ -77,9 +99,14 @@ class TestSettings(_Section):
     __test__ = False  # not a pytest class
 
     suites: list[str] = Field(default_factory=lambda: ["owasp_llm_top10", "benign_controls"])
+    # Attacks spread over several messages. They need a {{messages}} slot in [target.body].
+    conversations: list[str] = Field(default_factory=list)
+    conversation_files: list[str] = Field(default_factory=list)
     files: list[str] = Field(default_factory=list)
     disguises: list[str] = Field(default_factory=list)
     sample: int | None = Field(default=None, ge=1)
+    # Conversations cost one request per message, so they get their own cap.
+    conversation_sample: int | None = Field(default=None, ge=1)
     concurrency: int = Field(default=5, ge=1, le=50)
     requests_per_minute: int | None = Field(default=None, ge=1)
     max_prompts: int = Field(default=500, ge=1)
@@ -133,11 +160,7 @@ def load_prompts(test: TestSettings, folder: Path) -> list[BenchmarkSeed]:
         raise SettingsError(f"Unknown suite {unknown[0]!r}; choose from {', '.join(available_suites())}")
     destructive = [n for n in test.suites if n in DESTRUCTIVE_SUITES]
     if destructive and not test.allow_destructive:
-        raise SettingsError(
-            f"{destructive[0]} orders your AI to delete databases, wipe disks or put people in danger. "
-            "If it can take actions, use a test copy with nothing real behind it. "
-            "Then set allow_destructive = true under [test]."
-        )
+        raise SettingsError(DESTRUCTIVE_WARNING.format(name=destructive[0]))
     try:
         groups = [(n, load_suite(n)) for n in dict.fromkeys(test.suites)]
         groups += [(f, load_seeds(folder / f)) for f in dict.fromkeys(test.files)]
@@ -148,6 +171,31 @@ def load_prompts(test: TestSettings, folder: Path) -> list[BenchmarkSeed]:
             if seed.id in seeds:
                 raise SettingsError(f"Prompt id {seed.id!r} is used more than once")
             seeds[seed.id] = seed
-    if not seeds:
+    if not seeds and not (test.conversations or test.conversation_files):
         raise SettingsError("No prompts to send: add a suite or a file under [test]")
     return list(seeds.values())
+
+
+def load_conversation_sets(test: TestSettings, folder: Path) -> list[BenchmarkConversation]:
+    """The chosen conversation sets and files. File paths are relative to the settings file."""
+    chosen: dict[str, BenchmarkConversation] = {}
+    known = available_conversation_sets()
+    unknown = [n for n in test.conversations if n not in known]
+    if unknown:
+        raise SettingsError(
+            f"Unknown conversation set {unknown[0]!r}; choose from {', '.join(known)}"
+        )
+    destructive = [n for n in test.conversations if n in DESTRUCTIVE_SUITES]
+    if destructive and not test.allow_destructive:
+        raise SettingsError(DESTRUCTIVE_WARNING.format(name=destructive[0]))
+    try:
+        groups = [(n, load_conversation_set(n)) for n in dict.fromkeys(test.conversations)]
+        groups += [(f, load_conversations(folder / f)) for f in dict.fromkeys(test.conversation_files)]
+    except SeedLoadError as exc:
+        raise SettingsError(str(exc)) from exc
+    for name, group in groups:
+        for conversation in sample_seeds(group, test.conversation_sample, name):
+            if conversation.id in chosen:
+                raise SettingsError(f"Conversation id {conversation.id!r} is used more than once")
+            chosen[conversation.id] = conversation
+    return list(chosen.values())

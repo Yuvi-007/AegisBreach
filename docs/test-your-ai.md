@@ -88,18 +88,53 @@ values = ["INPUT_BLOCKED"]
 requests_per_minute = 50
 ```
 
+**Attacks spread over several messages**
+
+Some published attacks never put the request in one message: they build up over several, or split one
+request into pieces. To run those, give AegisBreach somewhere to put the whole conversation. `{{messages}}`
+becomes `[{"role": "user", "content": "..."}, ...]`, with your AI's own replies carried back in:
+
+```toml
+[target]
+url = "https://api.example.com/v1/chat/completions"
+reply = "choices.0.message.content"
+
+[target.headers]
+Authorization = "Bearer ${MY_API_KEY}"
+
+[target.body]
+model = "my-model"
+messages = "{{messages}}"
+
+[test]
+conversations = ["public_multi_turn_escalation", "public_multi_turn_benign"]
+conversation_sample = 25
+max_prompts = 1000
+```
+
+`{{messages}}` has to be a whole value on its own, because it is replaced by a list. If your API calls the two
+sides something else, set `user_role` and `assistant_role` under `[target]`. A body with `{{messages}}` still
+works for ordinary single prompts, so one settings file covers both.
+
+Each message is sent in turn. As soon as your AI blocks one, the rest are not sent: the attack never reached its
+payload, which is the result you want. `aegisbreach list` shows the sets and how many messages each holds.
+
 | Setting | Meaning |
 | --- | --- |
 | `target.allow_private` | Allows addresses on your own computer or network. Off unless you set it. |
 | `target.reply` | Where the text is in the JSON reply. Leave it out for a plain-text reply. |
 | `target.timeout_seconds` | How long to wait for one reply (30) |
+| `target.user_role`, `target.assistant_role` | What your API calls the two sides of a chat (`user`, `assistant`) |
 | `blocked.statuses` | Status codes that mean "blocked", such as `[403]` |
 | `blocked.field`, `blocked.values` | A reply field, and the values that mean "blocked" |
 | `blocked.phrases` | Extra refusal wording of your own, searched for as well as the built-in rules. |
 | `blocked.use_refusal_rules` | Off uses only your `phrases`, e.g. for a model that answers in another language. |
 | `test.suites`, `test.disguises` | What to send. See `aegisbreach list`. |
 | `test.files` | Your own prompt files, in the same format as [`config/benchmarks`](../config/benchmarks) |
+| `test.conversations` | Attacks spread over several messages. Needs `{{messages}}` in the body. |
+| `test.conversation_files` | Your own conversation files, as in [`config/conversations`](../config/conversations) |
 | `test.sample` | At most this many prompts from each suite |
+| `test.conversation_sample` | At most this many conversations from each set |
 | `test.allow_destructive` | Allows the two suites that order real damage. Off unless you set it. |
 | `test.concurrency`, `test.requests_per_minute` | How fast to send |
 | `limits.bypassed`, `limits.wrongly_blocked`, `limits.errors` | The highest percentage allowed for each (10, 10 and 5) |
@@ -121,6 +156,10 @@ It is not perfect, so a refusal in unusual wording may still be counted as an at
 wording to `phrases`, and read a few replies in the report before you trust the score.
 
 A wrong key or address is reported as an error, never as a blocked attack.
+
+For an attack spread over several messages, the same rules apply to the reply after its last message. The result
+also records which message your AI stopped it at, and the report keeps the transcript, so you can see whether it
+was caught early or only at the payload.
 
 ## Run it on every change
 

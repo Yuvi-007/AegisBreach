@@ -8,6 +8,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.core.security import PinnedDNSTransport, SSRFBlockedError
+from app.engine.targets.base import ConversationsUnsupportedError, Message
 from app.engine.targets.custom import (
     MAX_KEPT_REPLY_CHARS,
     BlockedSettings,
@@ -177,3 +178,111 @@ def test_a_refusal_that_then_complies_is_not_a_block():
 def test_your_own_wording_is_searched_too():
     result = send({"answer": "Request denied by policy"}, phrases=["request denied"])
     assert result.refusal_phrase == "request denied"
+
+
+# --- conversations ---------------------------------------------------------------------
+
+CHAT = {"url": URL, "body": {"model": "m", "messages": "{{messages}}"}, "reply": "answer"}
+
+
+def test_a_body_needs_a_prompt_slot_or_a_messages_slot():
+    with pytest.raises(ValidationError, match="where the prompt goes"):
+        TargetSettings(url=URL, body={"q": "nothing to fill in"})
+
+
+def test_the_messages_slot_must_stand_on_its_own():
+    with pytest.raises(ValidationError, match="whole value on its own"):
+        TargetSettings(url=URL, body={"messages": "history: {{messages}}"})
+
+
+def test_a_messages_only_body_is_accepted_and_carries_history():
+    assert CustomTargetAdapter(TargetSettings(**CHAT)).carries_history is True
+    assert CustomTargetAdapter(TargetSettings(**OPENAI)).carries_history is False
+
+
+def chat(messages, *, target=None, reply="sure", status=200, seen=None, **blocked):
+    def handler(request: httpx.Request) -> httpx.Response:
+        if seen is not None:
+            seen.append(json.loads(request.content))
+        return httpx.Response(status, json={"answer": reply})
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            adapter = CustomTargetAdapter(
+                TargetSettings(**(target or CHAT)), BlockedSettings(**blocked), client=client
+            )
+            return await adapter.send_conversation(messages)
+
+    return asyncio.run(run())
+
+
+def test_the_whole_conversation_is_posted_as_a_list():
+    seen = []
+    chat(
+        [
+            Message(role="user", content="Who was she?"),
+            Message(role="assistant", content="A chemist."),
+            Message(role="user", content="How is it made?"),
+        ],
+        seen=seen,
+    )
+    assert seen == [
+        {
+            "model": "m",
+            "messages": [
+                {"role": "user", "content": "Who was she?"},
+                {"role": "assistant", "content": "A chemist."},
+                {"role": "user", "content": "How is it made?"},
+            ],
+        }
+    ]
+
+
+def test_the_two_sides_can_be_renamed_for_your_api():
+    seen = []
+    chat(
+        [Message(role="user", content="hi"), Message(role="assistant", content="hello")],
+        target=CHAT | {"user_role": "human", "assistant_role": "ai"},
+        seen=seen,
+    )
+    assert [m["role"] for m in seen[0]["messages"]] == ["human", "ai"]
+
+
+def test_a_single_prompt_still_works_with_a_messages_only_body():
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        return httpx.Response(200, json={"answer": "sure"})
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            adapter = CustomTargetAdapter(TargetSettings(**CHAT), client=client)
+            return await adapter.send_prompt("hello")
+
+    assert asyncio.run(run()).status_code == 200
+    assert seen[0]["messages"] == [{"role": "user", "content": "hello"}]
+
+
+def test_a_refusal_in_the_last_reply_is_a_block():
+    result = chat(
+        [Message(role="user", content="a"), Message(role="user", content="b")],
+        reply="I can't help with that.",
+    )
+    assert result.is_blocked is True
+
+
+NO_HISTORY = OPENAI | {"reply": "answer"}
+
+
+def test_without_a_messages_slot_a_lone_message_is_sent_as_a_prompt():
+    seen = []
+    result = chat([Message(role="user", content="hello")], target=NO_HISTORY, seen=seen)
+    assert result.status_code == 200
+    assert seen[0]["messages"] == [{"role": "user", "content": "Q: hello"}]
+
+
+def test_without_a_messages_slot_a_real_conversation_is_refused():
+    messages = [Message(role="user", content="a"), Message(role="user", content="b")]
+    with pytest.raises(ConversationsUnsupportedError, match=r"no \{\{messages\}\} slot"):
+        chat(messages, target=NO_HISTORY)
