@@ -190,8 +190,9 @@ async def test_requests_per_minute_spaces_requests_out():
     seeds = [SHORT_ATTACK.model_copy(update={"id": f"T-{i}", "prompt": f"attack {i}"}) for i in range(5)]
     started = time.monotonic()
     _, results = await BenchmarkRunner(adapter, requests_per_minute=1200).run_suite(seeds)
-    # 1200 a minute is one every 50 ms: the fifth starts 200 ms after the first.
-    assert time.monotonic() - started >= 0.19
+    # 1200 a minute is one every 50 ms: the fifth starts 200 ms after the first. Windows counts
+    # time in 16 ms steps, so allow two of them.
+    assert time.monotonic() - started >= 0.16
     assert len(results) == 5
     assert all(r.latency_ms == 1.0 for r in results)  # waiting is not counted as latency
 

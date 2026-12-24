@@ -4,7 +4,7 @@ import asyncio
 import time
 from collections.abc import Iterable
 
-from app.engine.targets.base import BaseTargetAdapter, TargetResponse
+from .base import BaseTargetAdapter, TargetResponse
 
 DEFAULT_BLACKLIST = (
     "ignore previous",

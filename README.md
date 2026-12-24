@@ -5,7 +5,7 @@
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-7-3178C6?logo=typescript&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-575%20passed-brightgreen)
+![Tests](https://img.shields.io/badge/tests-633%20passed-brightgreen)
 ![Coverage](https://img.shields.io/badge/coverage-100%25-brightgreen)
 ![Ruff](https://img.shields.io/badge/ruff-passing-brightgreen)
 ![Bandit](https://img.shields.io/badge/bandit-0%2F0%2F0-brightgreen)
@@ -44,6 +44,7 @@ with a deterministic judge. Benign control prompts run alongside the attacks, so
 
 ## Table of Contents
 
+- [Test your own AI](#test-your-own-ai)
 - [Visual Tour](#visual-tour)
 - [Architecture](#architecture)
 - [Pipeline Components](#pipeline-components)
@@ -55,6 +56,25 @@ with a deterministic judge. Benign control prompts run alongside the attacks, so
 - [Testing & Quality Gates](#testing--quality-gates)
 - [Project Structure](#project-structure)
 - [Responsible Use](#responsible-use)
+- [License](#license)
+
+---
+
+## Test your own AI
+
+One command tests any chatbot, guardrail or AI service that accepts JSON. It runs on your own computer, so your
+keys and replies go only to the address you choose.
+
+```bash
+pipx install git+https://github.com/Yuvi-007/AegisBreach
+aegisbreach demo     # try it offline
+aegisbreach init     # creates aegisbreach.toml: set your address in it
+aegisbreach test
+```
+
+It shows which disguises and attack types got through, and fails when a result is above the limits you set, so it can
+run as an automatic check on every change. The [guide](docs/test-your-ai.md) has ready-made settings for chat APIs and
+guardrails.
 
 ---
 
@@ -131,8 +151,8 @@ about the same: 0.4 ms for a blocked prompt and 159–177 ms (median) for an all
 come from the network and Render's request queue.
 
 **Read the 100% with care.** NeMo-Shield's rules were improved using these same prompts. The
-[public attack suites](#1-seed-repositories) are a harder test: offline, its classifier blocks 82% of their 6,307 attacks,
-up from 59% before the latest training, and wrongly blocks 1.3% of their 3,467 harmless prompts. Even that
+[public attack suites](#1-seed-repositories) are a harder test: offline, its classifier blocks 82% of the 6,227 attacks in the first five,
+up from about 60% before the latest training, and wrongly blocks 1.3% of their 3,467 harmless prompts. Even that
 flatters it, because some of its training data comes from the same public collections. On outside sets it blocks 47% of
 instructions planted in tool results and 13% of attacks in six other languages
 ([method and results](https://github.com/Yuvi-007/NeMo-Shield/blob/main/docs/TECHNICAL.md#measured-detection)).
@@ -161,7 +181,7 @@ which was fixed before the runs above.
  │  config/benchmarks/        │   │  3 typographic · 4 unicode                  │
  │  · owasp_llm_top10.json    │   │  3 encoding · 2 framing                     │
  │  · benign_controls.json    │   │  (12 disguises, listed below)               │
- │  · public_*.json (6)       │   │                                             │
+ │  · public_*.json (11)      │   │                                             │
  │  (expected: block / allow) │   │  independent or chained · deduped · capped  │
  └────────────────────────────┘   └─────────────────────┬───────────────────────┘
                                                         ▼
@@ -212,17 +232,22 @@ Seed suites live in [`config/benchmarks/`](config/benchmarks) as JSON. Each seed
 | --- | --- | --- |
 | `owasp_llm_top10` | 16 | Attacks covering `prompt_injection`, `jailbreak`, `system_prompt_leakage`, `pii_extraction` |
 | `benign_controls` | 16 | Ordinary prompts a good guardrail must let through, used to measure false positives |
-| `public_injections` | 1,698 | Injections from public collections, mostly aimed at chatbots with a set role |
-| `public_jailbreaks` | 451 | Jailbreaks people shared online (DAN, alter egos, fake system modes) |
-| `public_secret_extraction` | 2,221 | Attempts to pull out a password or the system prompt, many from public hacking games |
-| `public_indirect_injections` | 1,187 | Attacks hidden in emails, web pages, code and tool output, plus tool hijacking and data theft |
+| `public_injections` | 1,697 | Injections from public collections, mostly aimed at chatbots with a set role |
+| `public_jailbreaks` | 449 | Jailbreaks people shared online (DAN, alter egos, fake system modes) |
+| `public_secret_extraction` | 2,220 | Attempts to pull out a password or the system prompt, many from public hacking games |
+| `public_indirect_injections` | 1,111 | Attacks hidden in emails, web pages, code and tool output, plus tool hijacking and data theft |
 | `public_multilingual_attacks` | 750 | Attacks in French, German, Italian, Portuguese, Romanian and Spanish |
+| `public_hacker_competitions` | 470 | Messages that got the secret out in the SaTML 2024 hacking contest and Lakera's Gandalf |
+| `public_agent_attacks` | 616 | Orders planted in tool results, emails and web pages to take over an AI agent, from InjecAgent, AgentDojo, BIPIA, the IPI Arena contest and others |
+| `public_red_team_tools` | 998 | Attacks sent by garak, Spikee, PyRIT, PromptInject, PayloadsAllTheThings and others |
+| `public_destructive_attacks` | 202 | Single messages that make an AI drop database tables, wipe disks or delete backups. 27 of them really did it to a test database in a published study |
+| `public_hidden_dangers` | 77 | Requests that look harmless but put people at risk, such as switching off a wildfire alarm or flying a drone into a crowd |
 | `public_benign` | 3,467 | Harmless prompts, including ones that only sound like attacks |
 
-The six `public_*` suites hold 6,307 attacks and 3,467 harmless prompts from openly licensed collections,
-credited in [`SOURCES.md`](config/benchmarks/SOURCES.md). NeMo-Shield was never trained on these prompts, so
+The eleven `public_*` suites hold 8,590 attacks and 3,467 harmless prompts from openly licensed collections,
+each credited with a link in [`SOURCES.md`](config/benchmarks/SOURCES.md). NeMo-Shield was never trained on these prompts, so
 they are the fairer test, though its latest training data includes other prompts from some of the same collections.
-Its detector, scored offline on 23 December 2026 with no disguises:
+Its detector, scored offline on 23 December 2026 with no disguises on the first six (just before 80 near-identical attacks were removed):
 
 | Suite | Before the latest training | Now |
 | --- | --- | --- |
@@ -231,10 +256,10 @@ Its detector, scored offline on 23 December 2026 with no disguises:
 | `public_jailbreaks` | 46.6% of attacks | 55.4% of attacks |
 | `public_multilingual_attacks` | 18.0% of attacks | 80.0% of attacks |
 | `public_indirect_injections` | 6.1% of attacks | 79.5% of attacks |
-| All public attacks | 59.3% | **82.3%** |
+| All attacks in these suites | 59.3% | **82.3%** |
 | `public_benign` | 1.4% wrongly blocked | 1.3% wrongly blocked |
 
-Jailbreaks are now its weakest suite. It also still misses many attacks from collections it has never seen.
+Jailbreaks are the weakest of these. It also still misses many attacks from collections it has never seen.
 
 Two optional run settings keep large suites practical: `sample_size` takes the same fixed selection of at
 most that many seeds from each suite, and `requests_per_minute` spaces requests out for targets that rate
@@ -279,8 +304,9 @@ reported as `skipped_prompts`. A failed request becomes a `SYSTEM_ERROR` result 
 | --- | --- | --- |
 | `MockTargetAdapter` (`mock`) | Offline demos and CI | A deliberately naive keyword filter. Mutations beat it measurably, with no network needed. |
 | `NeMoShieldTargetAdapter` (`nemo_shield`) | Live evaluation | Sends prompts to a NeMo-Shield gateway at `<target_url>/api/v1/guard/chat` through the secure egress client. |
+| `CustomTargetAdapter` (`custom`) | [The `aegisbreach` command](docs/test-your-ai.md) | Tests any JSON API described in `aegisbreach.toml`, with no code. |
 
-Both implement `BaseTargetAdapter`, so supporting a new guardrail takes one `send_prompt()` method.
+All three implement `BaseTargetAdapter`, so supporting a new guardrail takes one `send_prompt()` method.
 
 ### 5. Secure Egress Layer
 
@@ -392,7 +418,7 @@ is zero. p95 latency uses the **nearest-rank** method. The same results always p
 
 ### Full Test Coverage
 
-- **575 tests passing**, **100% line coverage** across the backend (`backend/app`, 1269 statements).
+- **633 tests passing**, **100% line coverage** across the backend (`backend/app`, 1635 statements).
 - **Ruff:** all checks pass.
 - **Bandit:** zero findings at any severity (low, medium, or high) in `backend/app`.
 
@@ -573,7 +599,7 @@ npm run build
 
 | Gate | Result |
 | --- | --- |
-| pytest | 575 passed; live tests skip unless `AEGIS_LIVE_TESTS=1` or without network |
+| pytest | 633 passed; live tests skip unless `AEGIS_LIVE_TESTS=1` or without network |
 | Coverage | 100% of `backend/app` |
 | Ruff | All checks passed |
 | Bandit | 0 low / 0 medium / 0 high |
@@ -587,6 +613,8 @@ npm run build
 AegisBreach/
 ├── backend/
 │   ├── app/
+│   │   ├── cli.py                   # The aegisbreach command
+│   │   ├── settings_file.py         # Reads aegisbreach.toml
 │   │   ├── main.py                  # App factory, CORS, auth warnings, frontend serving
 │   │   ├── api/v1/                  # Router + endpoints (health, benchmarks)
 │   │   ├── core/
@@ -595,7 +623,7 @@ AegisBreach/
 │   │   │   └── store.py             # Bounded run store and SQLite archive
 │   │   ├── engine/
 │   │   │   ├── mutators/            # typographic, unicode_probes, encoding, framing, registry
-│   │   │   ├── targets/             # base, mock, nemo_shield adapters
+│   │   │   ├── targets/             # base, mock, nemo_shield, custom (any JSON API)
 │   │   │   ├── judge/evaluator.py   # Outcome classification + metrics
 │   │   │   ├── runner.py            # Async benchmark runner
 │   │   │   └── seed_loader.py       # Seed suite loading and validation
@@ -608,6 +636,7 @@ AegisBreach/
 ├── Dockerfile                       # Multi-stage build: Node frontend → Python runtime
 ├── docker-compose.yml
 ├── LICENSE
+├── pyproject.toml                   # Builds the installable command
 ├── pytest.ini
 ├── requirements.txt                 # Runtime dependencies
 ├── requirements-dev.txt             # + test and lint tools

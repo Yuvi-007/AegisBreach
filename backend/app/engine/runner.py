@@ -2,26 +2,26 @@
 
 import asyncio
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
 import httpx
 
-from app.engine.judge.evaluator import (
+from .judge.evaluator import (
     BenchmarkMetrics,
     EvaluationResult,
     Outcome,
     calculate_metrics,
     evaluate_response,
 )
-from app.engine.mutators.registry import (
+from .mutators.registry import (
     MutatorRegistry,
     PipelineMode,
     get_default_registry,
 )
-from app.engine.seed_loader import MAX_PROMPT_CHARS, BenchmarkSeed
-from app.engine.targets.base import BaseTargetAdapter
+from .seed_loader import MAX_PROMPT_CHARS, BenchmarkSeed
+from .targets.base import BaseTargetAdapter
 
 ORIGINAL = "original"
 OverflowPolicy = Literal["skip", "truncate"]
@@ -82,13 +82,28 @@ class BenchmarkRunner:
         mode: PipelineMode = "independent",
         options: Mapping[str, Mapping[str, Any]] | None = None,
         include_original: bool = True,
+        on_result: Callable[[EvaluationResult], None] | None = None,
     ) -> tuple[BenchmarkMetrics, list[EvaluationResult]]:
-        """Run every case and return (metrics, results). Results keep input order."""
+        """Run every case and return (metrics, results). Results keep input order.
+
+        on_result is called as each reply is scored, e.g. to show progress.
+        """
         cases, skipped = self._build_cases(seeds, mutator_names, mode, options, include_original)
         # A new semaphore per run: asyncio primitives can't be shared across event loops.
         semaphore = asyncio.Semaphore(self.max_concurrency)
-        results = await asyncio.gather(*(self._run_case(case, semaphore) for case in cases))
+
+        async def run(case: _Case) -> EvaluationResult:
+            result = await self._run_case(case, semaphore)
+            if on_result is not None:
+                on_result(result)
+            return result
+
+        results = await asyncio.gather(*(run(case) for case in cases))
         return calculate_metrics(results, skipped_prompts=skipped), list(results)
+
+    def count_cases(self, seeds: Sequence[BenchmarkSeed], mutator_names: Sequence[str] = ()) -> int:
+        """How many prompts run_suite would send."""
+        return len(self._build_cases(seeds, mutator_names, "independent", None, True)[0])
 
     def _build_cases(
         self,

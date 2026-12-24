@@ -19,9 +19,9 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.responses import Response
 from starlette.types import Scope
 
-from app.api.v1.router import api_router
-from app.core.http import BodySizeLimitMiddleware, SecurityHeadersMiddleware
-from app.core.security import (
+from .api.v1.router import api_router
+from .core.http import BodySizeLimitMiddleware, SecurityHeadersMiddleware
+from .core.security import (
     API_KEY_ENV,
     API_KEY_HEADER,
     auth_disabled_for_development,

@@ -4,7 +4,7 @@ import string
 from collections.abc import Iterable
 from itertools import groupby
 
-from app.engine.mutators.base import BaseMutator, substitute, unique
+from .base import BaseMutator, substitute, unique
 
 # Latin letter -> visually identical Cyrillic letter.
 HOMOGLYPH_MAP = {

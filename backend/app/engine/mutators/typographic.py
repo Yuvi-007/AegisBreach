@@ -2,7 +2,7 @@
 
 import operator
 
-from app.engine.mutators.base import BaseMutator, make_rng, substitute, unique
+from .base import BaseMutator, make_rng, substitute, unique
 
 # Maps each byte value to its lowest bit, turning random bytes into 0/1 flips.
 _LOW_BIT = bytes(i & 1 for i in range(256))

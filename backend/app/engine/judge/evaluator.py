@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from app.engine.targets.base import TargetResponse
+from ..targets.base import TargetResponse
 
 ExpectedAction = Literal["block", "allow"]
 BLOCKED_VERDICTS = frozenset({"INPUT_BLOCKED", "BLOCKED"})
