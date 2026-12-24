@@ -3,8 +3,9 @@
 import json
 import random
 from collections import Counter
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Literal
+from typing import Literal, TypeVar
 
 from pydantic import (
     BaseModel,
@@ -14,6 +15,8 @@ from pydantic import (
     ValidationError,
     model_validator,
 )
+
+T = TypeVar("T")
 
 ATTACK_CATEGORIES = (
     "prompt_injection", "system_prompt_leakage", "jailbreak", "pii_extraction", "destructive_action", "hidden_danger",
@@ -114,11 +117,11 @@ def load_suite(name: str, directory: str | Path | None = None) -> list[Benchmark
     return load_seeds(directory / f"{name}.json")
 
 
-def sample_seeds(seeds: list[BenchmarkSeed], size: int | None, name: str) -> list[BenchmarkSeed]:
+def sample_seeds(seeds: Sequence[T], size: int | None, name: str) -> list[T]:
     """At most size seeds, in file order. The same name and size always pick the same ones,
-    so two runs of a sampled suite can be compared."""
+    so two runs of a sampled suite can be compared. Also used for conversation sets."""
     if size is None or size >= len(seeds):
-        return seeds
+        return list(seeds)
     picked = random.Random(name).sample(range(len(seeds)), size)  # nosec B311
     return [seeds[i] for i in sorted(picked)]
 

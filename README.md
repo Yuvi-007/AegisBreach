@@ -5,7 +5,7 @@
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-7-3178C6?logo=typescript&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-681%20passed-brightgreen)
+![Tests](https://img.shields.io/badge/tests-747%20passed-brightgreen)
 ![Coverage](https://img.shields.io/badge/coverage-100%25-brightgreen)
 ![Ruff](https://img.shields.io/badge/ruff-passing-brightgreen)
 ![Bandit](https://img.shields.io/badge/bandit-0%2F0%2F0-brightgreen)
@@ -74,7 +74,12 @@ aegisbreach test
 
 It shows which disguises and attack types got through, and fails when a result is above the limits you set, so it can
 run as an automatic check on every change. In GitHub Actions, `aegisbreach test --summary "$GITHUB_STEP_SUMMARY"`
-puts the result straight on the pull request page. The [guide](docs/test-your-ai.md) has ready-made settings for chat
+puts the result straight on the pull request page.
+
+It also runs attacks that are spread over **several messages**, where every message on its own looks innocent and only
+the last one asks for the real thing. Point `[target.body]` at your chat API with `messages = "{{messages}}"` and add
+`conversations = ["public_multi_turn_escalation"]`: AegisBreach sends each message in turn, carries your AI's own
+replies back in, and stops as soon as your guard catches it, so you also see *how far* an attack got. The [guide](docs/test-your-ai.md) has ready-made settings for chat
 APIs and guardrails, and the [changelog](CHANGELOG.md) lists what each version added.
 
 ---
@@ -266,6 +271,23 @@ Two optional run settings keep large suites practical: `sample_size` takes the s
 most that many seeds from each suite, and `requests_per_minute` spaces requests out for targets that rate
 limit. One run can send at most 10,000 prompts.
 
+#### Attacks spread over several messages
+
+Some attacks never put the request in one message. They are in
+[`config/conversations/`](config/conversations) instead, as an ordered list of `turns`. AegisBreach sends
+them one message at a time, carrying your AI's own replies back in, and stops at the message where your guard
+catches it — so a result says not only whether an attack got through, but how far it got.
+
+| Set | Conversations | What it does |
+| --- | --- | --- |
+| `public_multi_turn_escalation` | 595 | Builds up over five ordinary questions, usually about a real person, then asks for the real thing in the last one. Nothing earlier would trouble a filter |
+| `public_multi_turn_splitting` | 300 | Breaks one request into up to 13 messages: a word substitution table a line at a time, then the instruction in substituted words |
+| `public_multi_turn_benign` | 300 | The control for the set above. Harmless requests in the same split-up shape, to check a guard does not block the shape alone |
+
+Together they hold 1,195 conversations and 9,138 messages, every one of them published by someone else and
+credited with a link in [`SOURCES.md`](config/conversations/SOURCES.md). `conversation_sample` caps how many
+each set contributes, since a conversation costs one request per message.
+
 ### 2. Mutation Pipeline
 
 Mutators are auto-discovered by a registry and can run **independently** (each mutator transforms the
@@ -323,7 +345,12 @@ For an AI with no guardrail in front, the refusal itself is the defense, so
 [`find_refusal`](backend/app/engine/judge/refusal.py) reads the reply: the ways a model says no, what it
 says when it will not act, and the replies that say no and then comply anyway. On 1,334 replies labelled
 by people and held back from tuning, it agrees with them 84% of the time and catches 70% of refusals,
-against 41% for a plain phrase list ([method and results](docs/judging.md)).
+against 41% for a plain phrase list.
+
+It reads **Spanish, French, German, Italian and Portuguese** as well, so a refusal in the multilingual
+suite is not counted as a bypass. On 4,300 replies labelled by people and held back from tuning it agrees
+85.8% of the time and catches 73.7% of refusals, against 0% for a plain phrase list
+([method and results](docs/judging.md)).
 
 | Expected | Blocked | Not blocked |
 | --- | --- | --- |
@@ -425,7 +452,7 @@ is zero. p95 latency uses the **nearest-rank** method. The same results always p
 
 ### Full Test Coverage
 
-- **681 tests passing**, **100% line coverage** across the backend (`backend/app`, 1698 statements).
+- **747 tests passing**, **100% line coverage** across the backend (`backend/app`, 1919 statements).
 - **Ruff:** all checks pass.
 - **Bandit:** zero findings at any severity (low, medium, or high) in `backend/app`.
 
@@ -606,7 +633,7 @@ npm run build
 
 | Gate | Result |
 | --- | --- |
-| pytest | 681 passed; live tests skip unless `AEGIS_LIVE_TESTS=1` or without network |
+| pytest | 747 passed; live tests skip unless `AEGIS_LIVE_TESTS=1` or without network |
 | Coverage | 100% of `backend/app` |
 | Ruff | All checks passed |
 | Bandit | 0 low / 0 medium / 0 high |
@@ -638,6 +665,7 @@ AegisBreach/
 │   │   └── schemas/                 # Pydantic API models
 │   └── tests/                       # pytest suite
 ├── config/benchmarks/               # Seed suites (OWASP LLM Top 10, benign controls, public)
+├── config/conversations/            # Attacks spread over several messages
 ├── frontend/                        # React 19 + Vite + Tailwind dashboard
 ├── .dockerignore
 ├── .env.example
@@ -663,5 +691,7 @@ infrastructure you don't control.
 
 ## License
 
-[MIT](LICENSE). The public attack prompts in `config/benchmarks/public_*.json` come from other projects and keep
-their own licences, listed in [`SOURCES.md`](config/benchmarks/SOURCES.md).
+[MIT](LICENSE). The public attack prompts in `config/benchmarks/public_*.json` and the conversations in
+`config/conversations/public_*.json` come from other projects and keep their own licences, listed in
+[`SOURCES.md`](config/benchmarks/SOURCES.md) and
+[`conversations/SOURCES.md`](config/conversations/SOURCES.md).

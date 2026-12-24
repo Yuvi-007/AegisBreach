@@ -3,6 +3,7 @@
 import os
 import re
 import time
+from collections.abc import Sequence
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -19,10 +20,17 @@ from pydantic import (
 
 from ...core.security import create_safe_client
 from ..judge.refusal import find_refusal
-from .base import BaseTargetAdapter, TargetResponse
+from .base import (
+    BaseTargetAdapter,
+    ConversationsUnsupportedError,
+    Message,
+    TargetResponse,
+)
 from .nemo_shield import read_capped
 
 PROMPT_PLACEHOLDER = "{{prompt}}"
+# Replaced by the whole conversation so far, as a JSON array of role/content objects.
+MESSAGES_PLACEHOLDER = "{{messages}}"
 MAX_KEPT_REPLY_CHARS = 2000
 _VARIABLE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 _MISSING = object()
@@ -43,6 +51,9 @@ class TargetSettings(_Settings):
     reply: str | None = Field(default=None, min_length=1)
     timeout_seconds: float = Field(default=30, gt=0, le=300)
     allow_private: bool = False
+    # What your API calls the two sides of a chat, for the {{messages}} slot.
+    user_role: str = Field(default="user", min_length=1, max_length=32)
+    assistant_role: str = Field(default="assistant", min_length=1, max_length=32)
 
     @field_validator("url")
     @classmethod
@@ -57,8 +68,17 @@ class TargetSettings(_Settings):
     @field_validator("body")
     @classmethod
     def _check_body(cls, body: dict[str, Any]) -> dict[str, Any]:
-        if _fill(body, "") == body:
-            raise ValueError(f"must contain {PROMPT_PLACEHOLDER} where the prompt goes")
+        for text in _strings(body):
+            if MESSAGES_PLACEHOLDER in text and text != MESSAGES_PLACEHOLDER:
+                raise ValueError(
+                    f"{MESSAGES_PLACEHOLDER} is replaced by a list, so it must be a whole "
+                    f'value on its own, as in messages = "{MESSAGES_PLACEHOLDER}"'
+                )
+        if not _has_slot(body, PROMPT_PLACEHOLDER) and not _has_slot(body, MESSAGES_PLACEHOLDER):
+            raise ValueError(
+                f"must contain {PROMPT_PLACEHOLDER} where the prompt goes, or "
+                f"{MESSAGES_PLACEHOLDER} for the whole conversation"
+            )
         return body
 
 
@@ -121,6 +141,7 @@ class CustomTargetAdapter(BaseTargetAdapter):
         self.settings = target
         self.blocked = blocked or BlockedSettings()
         self.target_url = target.url
+        self._carries_history = _has_slot(target.body, MESSAGES_PLACEHOLDER)
         self._phrases = tuple(self.blocked.phrases)
         self._headers = expand_headers(target.headers)
         self._owns_client = client is None
@@ -130,12 +151,36 @@ class CustomTargetAdapter(BaseTargetAdapter):
             client = build(timeout=target.timeout_seconds, trust_env=False, follow_redirects=False)
         self._client = client
 
+    @property
+    def carries_history(self) -> bool:
+        """True when the body has a {{messages}} slot, so conversations can be sent."""
+        return self._carries_history
+
     async def send_prompt(self, prompt: str) -> TargetResponse:
+        return await self._post(prompt, [Message(role="user", content=prompt)])
+
+    async def send_conversation(self, messages: Sequence[Message]) -> TargetResponse:
+        if not self._carries_history:
+            # Without the slot there is nowhere to put the earlier turns, and
+            # sending only the last one would report the wrong attack.
+            if len(messages) == 1:
+                return await self.send_prompt(messages[0].content)
+            raise ConversationsUnsupportedError(
+                f"This target's body has no {MESSAGES_PLACEHOLDER} slot, so an attack spread "
+                "over several messages cannot be sent. Add one under [target.body]."
+            )
+        return await self._post(messages[-1].content, messages)
+
+    async def _post(self, prompt: str, messages: Sequence[Message]) -> TargetResponse:
         start = time.perf_counter()
-        body = _fill(self.settings.body, prompt)
+        body = _fill(self.settings.body, prompt, self._as_json(messages))
         async with self._client.stream("POST", self.target_url, json=body, headers=self._headers) as stream:
             response = await read_capped(stream)
         return self._parse(response, (time.perf_counter() - start) * 1000)
+
+    def _as_json(self, messages: Sequence[Message]) -> list[dict[str, str]]:
+        roles = {"user": self.settings.user_role, "assistant": self.settings.assistant_role}
+        return [{"role": roles[m.role], "content": m.content} for m in messages]
 
     async def aclose(self) -> None:
         if self._owns_client:
@@ -182,15 +227,36 @@ class CustomTargetAdapter(BaseTargetAdapter):
         return None
 
 
-def _fill(value: Any, prompt: str) -> Any:
-    """Copy a request body with the placeholder replaced by the prompt."""
+def _fill(value: Any, prompt: str, messages: list[dict[str, str]] | None = None) -> Any:
+    """Copy a request body with the placeholders replaced.
+
+    {{prompt}} becomes the prompt text; {{messages}}, which stands alone as a
+    whole value, becomes the conversation so far.
+    """
     if isinstance(value, str):
+        if value == MESSAGES_PLACEHOLDER and messages is not None:
+            return messages
         return value.replace(PROMPT_PLACEHOLDER, prompt)
     if isinstance(value, dict):
-        return {k: _fill(v, prompt) for k, v in value.items()}
+        return {k: _fill(v, prompt, messages) for k, v in value.items()}
     if isinstance(value, list):
-        return [_fill(v, prompt) for v in value]
+        return [_fill(v, prompt, messages) for v in value]
     return value
+
+
+def _strings(value: Any) -> list[str]:
+    """Every string anywhere in a request body."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [s for v in value.values() for s in _strings(v)]
+    if isinstance(value, list):
+        return [s for v in value for s in _strings(v)]
+    return []
+
+
+def _has_slot(body: dict[str, Any], placeholder: str) -> bool:
+    return any(placeholder in text for text in _strings(body))
 
 
 def _lookup(data: Any, path: str) -> Any:

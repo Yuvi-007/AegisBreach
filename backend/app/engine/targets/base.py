@@ -1,9 +1,23 @@
 """Common interface for the systems AegisBreach sends prompts to."""
 
 from abc import ABC, abstractmethod
-from typing import Any, Self
+from collections.abc import Sequence
+from typing import Any, Literal, Self
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class Message(BaseModel):
+    """One message in a conversation, from the attacker or from the target."""
+
+    model_config = ConfigDict(frozen=True)
+
+    role: Literal["user", "assistant"]
+    content: str
+
+
+class ConversationsUnsupportedError(NotImplementedError):
+    """This target takes one message at a time, so a conversation cannot be sent."""
 
 
 class TargetResponse(BaseModel):
@@ -15,6 +29,12 @@ class TargetResponse(BaseModel):
     is_blocked: bool
     refusal_phrase: str | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @property
+    def reply_text(self) -> str:
+        """What the target said, for carrying back into the next message."""
+        reply = self.metadata.get("reply")
+        return reply if isinstance(reply, str) else self.raw_response
 
 
 class BaseTargetAdapter(ABC):
@@ -32,6 +52,20 @@ class BaseTargetAdapter(ABC):
     @abstractmethod
     async def send_prompt(self, prompt: str) -> TargetResponse:
         """Send one prompt and describe the target's reaction."""
+
+    async def send_conversation(self, messages: Sequence[Message]) -> TargetResponse:
+        """Send the conversation so far and describe the reaction to its last message.
+
+        The default only handles a single message, because sending just the last
+        turn of a real conversation would test a different attack and report a
+        misleading result. Adapters that can carry a history override this.
+        """
+        if len(messages) == 1:
+            return await self.send_prompt(messages[0].content)
+        raise ConversationsUnsupportedError(
+            f"{type(self).__name__} sends one message at a time, so it cannot run "
+            "an attack spread over several messages"
+        )
 
     async def aclose(self) -> None:
         """Release resources. Adapters without any can keep this no-op."""

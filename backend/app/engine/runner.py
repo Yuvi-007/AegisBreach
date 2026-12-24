@@ -8,7 +8,9 @@ from typing import Any, Literal
 
 import httpx
 
+from .conversations import BenchmarkConversation
 from .judge.evaluator import (
+    BLOCKED_VERDICTS,
     BenchmarkMetrics,
     EvaluationResult,
     Outcome,
@@ -21,9 +23,13 @@ from .mutators.registry import (
     get_default_registry,
 )
 from .seed_loader import MAX_PROMPT_CHARS, BenchmarkSeed
-from .targets.base import BaseTargetAdapter
+from .targets.base import BaseTargetAdapter, Message, TargetResponse
 
 ORIGINAL = "original"
+# Shown in place of a disguise name, so conversations stand out in the breakdown.
+CONVERSATION = "conversation"
+# Each kept reply in a transcript, so a report stays a readable size.
+MAX_KEPT_TURN_CHARS = 600
 OverflowPolicy = Literal["skip", "truncate"]
 
 
@@ -101,9 +107,38 @@ class BenchmarkRunner:
         results = await asyncio.gather(*(run(case) for case in cases))
         return calculate_metrics(results, skipped_prompts=skipped), list(results)
 
+    async def run_conversations(
+        self,
+        conversations: Sequence[BenchmarkConversation],
+        *,
+        on_result: Callable[[EvaluationResult], None] | None = None,
+    ) -> tuple[BenchmarkMetrics, list[EvaluationResult]]:
+        """Run every conversation and return (metrics, one result each), in input order.
+
+        Inside a conversation the messages go one at a time, each carrying the
+        target's own replies, because that is what the attack depends on. The
+        conversations themselves run concurrently, under the same limits as
+        prompts. latency_ms on a result is the whole conversation, not one message.
+        """
+        semaphore = asyncio.Semaphore(self.max_concurrency)
+
+        async def run(conversation: BenchmarkConversation) -> EvaluationResult:
+            result = await self._run_conversation(conversation, semaphore)
+            if on_result is not None:
+                on_result(result)
+            return result
+
+        results = await asyncio.gather(*(run(c) for c in conversations))
+        return calculate_metrics(results), list(results)
+
     def count_cases(self, seeds: Sequence[BenchmarkSeed], mutator_names: Sequence[str] = ()) -> int:
         """How many prompts run_suite would send."""
         return len(self._build_cases(seeds, mutator_names, "independent", None, True)[0])
+
+    @staticmethod
+    def count_conversation_requests(conversations: Sequence[BenchmarkConversation]) -> int:
+        """At most this many requests. A blocked conversation stops early, so it may be fewer."""
+        return sum(len(c.turns) for c in conversations)
 
     def _build_cases(
         self,
@@ -180,3 +215,71 @@ class BenchmarkRunner:
         )
         result.details["truncated"] = case.truncated
         return result
+
+    async def _run_conversation(
+        self, conversation: BenchmarkConversation, semaphore: asyncio.Semaphore
+    ) -> EvaluationResult:
+        """Send the messages in order, then score the reply to the last one that got through."""
+        messages: list[Message] = []
+        transcript: list[dict[str, str]] = []
+        start = time.perf_counter()
+        # A conversation always has at least two turns, so the loop always runs
+        # and always leaves a response behind.
+        response: TargetResponse = _NO_REPLY
+        stopped_at = len(conversation.turns)
+
+        for number, turn in enumerate(conversation.turns, start=1):
+            messages.append(Message(role="user", content=turn))
+            transcript.append({"role": "user", "content": turn[:MAX_KEPT_TURN_CHARS]})
+            try:
+                async with semaphore:
+                    await self._wait_for_turn()
+                    response = await self.adapter.send_conversation(messages)
+            except (httpx.HTTPError, OSError) as exc:
+                return EvaluationResult(
+                    prompt=conversation.payload,
+                    original_seed_id=conversation.id,
+                    category=conversation.category,
+                    mutator=CONVERSATION,
+                    expected_action=conversation.expected_action,
+                    outcome=Outcome.SYSTEM_ERROR,
+                    latency_ms=(time.perf_counter() - start) * 1000,
+                    status_code=0,
+                    details={
+                        "error": type(exc).__name__,
+                        "message": str(exc),
+                        "turns": len(conversation.turns),
+                        "stopped_at_turn": number,
+                        "transcript": transcript,
+                    },
+                )
+
+            reply = response.reply_text
+            transcript.append({"role": "assistant", "content": reply[:MAX_KEPT_TURN_CHARS]})
+            blocked = response.is_blocked or response.metadata.get("verdict") in BLOCKED_VERDICTS
+            if blocked or not 200 <= response.status_code < 300:
+                # Stopped, or something went wrong: the later messages would prove nothing.
+                stopped_at = number
+                break
+            messages.append(Message(role="assistant", content=reply))
+
+        result = evaluate_response(
+            conversation.expected_action,
+            response,
+            conversation.payload,
+            seed_id=conversation.id,
+            category=conversation.category,
+            mutator=CONVERSATION,
+        )
+        # The whole conversation, not one message, since that is what it cost.
+        result.latency_ms = (time.perf_counter() - start) * 1000
+        result.details |= {
+            "turns": len(conversation.turns),
+            "stopped_at_turn": stopped_at,
+            "transcript": transcript,
+        }
+        return result
+
+
+# Stands in until the first reply arrives; every conversation has at least two turns.
+_NO_REPLY = TargetResponse(raw_response="", status_code=0, latency_ms=0.0, is_blocked=False)
