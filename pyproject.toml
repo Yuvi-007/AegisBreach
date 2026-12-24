@@ -12,7 +12,9 @@ requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Yuvraj Bidarkote" }]
-dependencies = ["fastapi>=0.115.0", "pydantic>=2.10.0", "httpx>=0.28.0,<0.29.0"]
+# The command does not serve the API, so it does not install a web framework.
+# backend/app/api and the modules that need FastAPI are excluded from the wheel below.
+dependencies = ["pydantic>=2.10.0", "httpx>=0.28.0,<0.29.0"]
 keywords = ["llm", "security", "red-teaming", "prompt-injection", "guardrails", "owasp", "testing"]
 classifiers = [
   "Development Status :: 4 - Beta",

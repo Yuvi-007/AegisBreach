@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Depends
 
-from ...core.security import verify_api_key
+from ..auth import verify_api_key
 from .endpoints import benchmarks, health, local_review
 
 api_router = APIRouter()
