@@ -41,7 +41,7 @@ message = "{{prompt}}"
 # statuses = [403]
 # field = "blocked"
 # values = [true]
-# phrases = ["That request is not allowed"]
+# phrases = ["That request is not allowed"]   # your own wording, as well as the built-in rules
 
 [test]
 suites = ["owasp_llm_top10", "benign_controls"]
