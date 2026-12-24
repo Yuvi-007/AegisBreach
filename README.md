@@ -375,7 +375,8 @@ Restarting loses unfinished work. The archive omits URLs, prompts, reply details
 Re-enter a remote URL for a new run. The Benchmarks page compares the most recent prior
 match among loaded runs using the target, test inputs and settings. A matching URL does
 not identify a model version. The page supports aggregate CSV, JSON and print export.
-See [baseline verification](docs/verification.md) for the separate offline model check.
+See [baseline verification](docs/verification.md) for the separate offline model check, and
+[the local pilot](docs/local-pilot.md) for running AegisBreach and NeMo-Shield side by side on one computer.
 
 ### 8. React 19 Dashboard
 
