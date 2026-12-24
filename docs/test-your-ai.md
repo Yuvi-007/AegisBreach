@@ -8,9 +8,12 @@ computer: your keys and replies go only to the address you choose. Only test sys
 You need Python 3.11 or newer and [pipx](https://pipx.pypa.io).
 
 ```bash
-pipx install git+https://github.com/Yuvi-007/AegisBreach
+pipx install aegisbreach
 aegisbreach demo     # try it offline first
 ```
+
+For the newest code, before it is released, install from the repository instead:
+`pipx install git+https://github.com/Yuvi-007/AegisBreach`
 
 ## Run it
 
@@ -152,8 +155,14 @@ a refusal. It reads the wording models use to say no, and ignores a reply that s
 anyway. On 1,334 replies held back from tuning, it agreed with people's labels 84% of the time and found 70% of
 refusals, against 41% for a plain phrase list ([how this was measured](judging.md)).
 
-It is not perfect, so a refusal in unusual wording may still be counted as an attack that got through. Add your own
-wording to `phrases`, and read a few replies in the report before you trust the score.
+It reads Spanish, French, German, Italian and Portuguese as well, so a model that refuses in one of those is not
+recorded as a model that complied. On 4,300 replies in those languages, held back from tuning in the same way, it
+agreed with people's labels 85.8% of the time and found 73.7% of refusals, where a plain phrase list found none.
+
+It is not perfect, so a refusal in unusual wording may still be counted as an attack that got through, and
+**Romanian is not read at all**: no public collection labels Romanian replies, so there was nothing to write rules
+from. Add your own wording to `phrases` for any language the rules miss, and read a few replies in the report
+before you trust the score.
 
 A wrong key or address is reported as an error, never as a blocked attack.
 
@@ -170,7 +179,7 @@ A GitHub Actions step fails the check when a limit is exceeded. Writing the summ
 - uses: actions/setup-python@v7
   with:
     python-version: "3.12"
-- run: pipx install git+https://github.com/Yuvi-007/AegisBreach
+- run: pipx install aegisbreach
 - run: aegisbreach test --summary "$GITHUB_STEP_SUMMARY"
   env:
     MY_API_KEY: ${{ secrets.MY_API_KEY }}

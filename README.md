@@ -66,11 +66,14 @@ One command tests any chatbot, guardrail or AI service that accepts JSON. It run
 keys and replies go only to the address you choose.
 
 ```bash
-pipx install git+https://github.com/Yuvi-007/AegisBreach
+pipx install aegisbreach
 aegisbreach demo     # try it offline
 aegisbreach init     # creates aegisbreach.toml: set your address in it
 aegisbreach test
 ```
+
+For the newest code, before it is released:
+`pipx install git+https://github.com/Yuvi-007/AegisBreach`
 
 It shows which disguises and attack types got through, and fails when a result is above the limits you set, so it can
 run as an automatic check on every change. In GitHub Actions, `aegisbreach test --summary "$GITHUB_STEP_SUMMARY"`
