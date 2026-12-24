@@ -8,9 +8,12 @@ computer: your keys and replies go only to the address you choose. Only test sys
 You need Python 3.11 or newer and [pipx](https://pipx.pypa.io).
 
 ```bash
-pipx install git+https://github.com/Yuvi-007/AegisBreach
+pipx install aegisbreach
 aegisbreach demo     # try it offline first
 ```
+
+For the newest code, before it is released, install from the repository instead:
+`pipx install git+https://github.com/Yuvi-007/AegisBreach`
 
 ## Run it
 
@@ -170,7 +173,7 @@ A GitHub Actions step fails the check when a limit is exceeded. Writing the summ
 - uses: actions/setup-python@v7
   with:
     python-version: "3.12"
-- run: pipx install git+https://github.com/Yuvi-007/AegisBreach
+- run: pipx install aegisbreach
 - run: aegisbreach test --summary "$GITHUB_STEP_SUMMARY"
   env:
     MY_API_KEY: ${{ secrets.MY_API_KEY }}
