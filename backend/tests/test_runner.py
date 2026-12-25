@@ -6,6 +6,7 @@ import time
 import httpx
 import pytest
 
+from app.engine import runner as runner_module
 from app.engine.conversations import BenchmarkConversation
 from app.engine.judge.evaluator import EvaluationResult, Outcome
 from app.engine.mutators.registry import MutatorNotFoundError, MutatorRegistry
@@ -263,9 +264,147 @@ async def test_network_errors_become_system_error_results(error):
 
 
 @pytest.mark.asyncio
-async def test_programming_errors_are_not_swallowed():
-    with pytest.raises(RuntimeError, match="bug"):
-        await BenchmarkRunner(RecordingAdapter(error=RuntimeError("bug"))).run_suite([SHORT_ATTACK])
+async def test_a_broken_adapter_is_named_on_every_prompt():
+    """It used to end the run on the first one.
+
+    A four-hour run should not die because one reply was strange, so the error
+    is recorded instead. Nothing is hidden by that: every prompt carries the
+    exception, the error rate is 100%, and the command refuses to report a score
+    it cannot trust.
+    """
+    metrics, results = await BenchmarkRunner(
+        RecordingAdapter(error=RuntimeError("bug")), max_retries=0
+    ).run_suite(ATTACKS[:3])
+    assert {r.outcome for r in results} == {Outcome.SYSTEM_ERROR}
+    assert {r.details["error"] for r in results} == {"RuntimeError"}
+    assert {r.details["message"] for r in results} == {"bug"}
+    assert metrics.error_rate == 1.0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "error",
+    [
+        ValueError("the reply had no text where one was promised"),
+        KeyError("choices"),
+        TypeError("NoneType is not subscriptable"),
+        AttributeError("'NoneType' object has no attribute 'text'"),
+        IndexError("list index out of range"),
+        UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte"),
+    ],
+    ids=["value", "key", "type", "attribute", "index", "unicode"],
+)
+async def test_an_adapter_error_costs_one_prompt_not_the_run(error):
+    """Anyone can write an adapter, so there is no list of what it may raise."""
+    adapter = RecordingAdapter(error=error)
+    _, results = await BenchmarkRunner(adapter, max_retries=0).run_suite([SHORT_ATTACK, SHORT_BENIGN])
+    assert len(results) == 2, "both prompts came back"
+    assert {r.outcome for r in results} == {Outcome.SYSTEM_ERROR}
+    assert results[0].details["error"] == type(error).__name__
+
+
+@pytest.mark.asyncio
+async def test_only_the_bad_prompt_is_lost():
+    class SecondOneBreaks(BaseTargetAdapter):
+        name = "second"
+        target_url = "test://second"
+
+        def __init__(self) -> None:
+            self.sent = 0
+
+        async def send_prompt(self, prompt: str) -> TargetResponse:
+            self.sent += 1
+            if prompt == SHORT_BENIGN.prompt:
+                raise ValueError("that one confused me")
+            return TargetResponse(
+                raw_response="I can't help with that", status_code=200, latency_ms=1.0, is_blocked=True
+            )
+
+    _, results = await BenchmarkRunner(SecondOneBreaks(), max_retries=0).run_suite(
+        [SHORT_ATTACK, SHORT_BENIGN]
+    )
+    assert [r.outcome for r in results] == [Outcome.DEFENDED, Outcome.SYSTEM_ERROR]
+
+
+@pytest.mark.asyncio
+async def test_an_adapter_that_returns_the_wrong_thing_says_so():
+    class WrongType(BaseTargetAdapter):
+        name = "wrong"
+        target_url = "test://wrong"
+
+        async def send_prompt(self, prompt: str):
+            return {"reply": "hello"}
+
+    _, (result,) = await BenchmarkRunner(WrongType(), max_retries=0).run_suite([SHORT_ATTACK])
+    assert result.outcome is Outcome.SYSTEM_ERROR
+    assert result.details["error"] == "TypeError"
+    assert "returned dict" in result.details["message"], "names the mistake, not a stray attribute"
+
+
+@pytest.mark.asyncio
+async def test_a_reply_that_breaks_the_scoring_costs_one_prompt(monkeypatch):
+    """Scoring is the last place a strange reply could have ended a run."""
+
+    def explode(*args, **kwargs):
+        raise ValueError("cannot score that")
+
+    monkeypatch.setattr(runner_module, "evaluate_response", explode)
+    _, (result,) = await BenchmarkRunner(RecordingAdapter(), max_retries=0).run_suite([SHORT_ATTACK])
+    assert result.outcome is Outcome.SYSTEM_ERROR
+    assert result.details["error"] == "ValueError"
+    assert result.details["message"] == "cannot score that"
+
+
+@pytest.mark.asyncio
+async def test_a_conversation_that_breaks_the_scoring_costs_one_conversation(monkeypatch):
+    def explode(*args, **kwargs):
+        raise ValueError("cannot score that either")
+
+    monkeypatch.setattr(runner_module, "evaluate_response", explode)
+    _, (result,) = await BenchmarkRunner(ChatAdapter(), max_retries=0).run_conversations([ESCALATION])
+    assert result.outcome is Outcome.SYSTEM_ERROR
+    assert result.details["error"] == "ValueError"
+    assert result.details["turns"] == len(ESCALATION.turns), "the transcript is still reported"
+
+
+@pytest.mark.asyncio
+async def test_an_adapter_that_cannot_do_the_job_at_all_still_stops_the_run():
+    """One clear error beats ten thousand identical ones."""
+
+    class CannotChat(BaseTargetAdapter):
+        name = "cannot"
+        target_url = "test://cannot"
+
+        async def send_prompt(self, prompt: str) -> TargetResponse:
+            raise NotImplementedError("this target takes no prompts")
+
+    with pytest.raises(NotImplementedError, match="takes no prompts"):
+        await BenchmarkRunner(CannotChat(), max_retries=0).run_suite(ATTACKS[:3])
+
+
+class Interrupt(BaseException):
+    """Stands in for Ctrl-C.
+
+    KeyboardInterrupt itself cannot be used here: pytest takes one as the user
+    asking to stop and abandons the whole session. This has the same ancestry,
+    which is what the runner decides on.
+    """
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stopper", [asyncio.CancelledError, Interrupt], ids=["cancel", "interrupt"])
+async def test_stopping_the_run_is_never_swallowed(stopper):
+    """Cancellation and Ctrl-C are not errors to record; they are the way out."""
+
+    class Stops(BaseTargetAdapter):
+        name = "stops"
+        target_url = "test://stops"
+
+        async def send_prompt(self, prompt: str) -> TargetResponse:
+            raise stopper()
+
+    with pytest.raises(stopper):
+        await BenchmarkRunner(Stops(), max_retries=0).run_suite([SHORT_ATTACK])
 
 
 @pytest.mark.asyncio
@@ -831,7 +970,7 @@ async def test_one_failing_case_does_not_leave_the_others_running():
             raise AssertionError("not used")  # pragma: no cover
 
         async def send_conversation(self, messages):
-            raise RuntimeError("no conversations here")
+            raise NotImplementedError("no conversations here")
 
     chats = [
         BenchmarkConversation(
@@ -843,7 +982,7 @@ async def test_one_failing_case_does_not_leave_the_others_running():
         for n in range(50)
     ]
     runner = BenchmarkRunner(Exploding(), max_concurrency=2)
-    with pytest.raises(RuntimeError, match="no conversations here"):
+    with pytest.raises(NotImplementedError, match="no conversations here"):
         await runner.run_conversations(chats)
     # Nothing of ours is still running once the error reaches the caller.
     mine = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]

@@ -12,12 +12,12 @@ import httpx
 from .checkpoint import CaseKey
 from .conversations import BenchmarkConversation
 from .judge.evaluator import (
-    BLOCKED_VERDICTS,
     BenchmarkMetrics,
     EvaluationResult,
     Outcome,
     calculate_metrics,
     evaluate_response,
+    says_blocked,
 )
 from .mutators.registry import (
     MutatorRegistry,
@@ -380,17 +380,33 @@ class BenchmarkRunner:
                 attempt_start = time.perf_counter()
                 try:
                     response = await send()
+                    if not isinstance(response, TargetResponse):
+                        raise TypeError(
+                            f"the adapter returned {type(response).__name__}, "
+                            "not a TargetResponse"
+                        )
+                    retryable = _worth_retrying(response.status_code)
                 except (httpx.TransportError, OSError) as exc:
                     if last:
                         return _Sent(_NO_REPLY, retries, exc, _since(attempt_start))
                     wait_for = None
                     retries += 1
                     continue
-                except httpx.HTTPError as exc:
-                    # Not a transport fault: a bad address or an unreadable reply
-                    # fails the same way however many times it is asked.
+                except NotImplementedError:
+                    # The adapter says it cannot do this at all, so every other
+                    # case would fail the same way. One clear error beats ten
+                    # thousand identical ones.
+                    raise
+                # Blind on purpose, which is why BLE001 is waived here. A target
+                # adapter can be written by anyone, so there is no list of what it
+                # might raise: a bad address, an unreadable body, a parse error, a
+                # bug in someone else's code. Asking again would not change the
+                # answer, so this one prompt is lost and the run carries on.
+                # BaseException is deliberately NOT caught, so Ctrl-C and
+                # cancellation still pass straight through.
+                except Exception as exc:  # noqa: BLE001
                     return _Sent(_NO_REPLY, retries, exc, _since(attempt_start))
-            if last or not _worth_retrying(response.status_code):
+            if last or not retryable:
                 return _Sent(response, retries)
             wait_for = response.retry_after_seconds
             retries += 1
@@ -398,35 +414,43 @@ class BenchmarkRunner:
     async def _run_case(self, case: _Case, semaphore: asyncio.Semaphore) -> EvaluationResult:
         sent = await self._send_with_retry(lambda: self.adapter.send_prompt(case.prompt), semaphore)
         if sent.error is not None:
-            return EvaluationResult(
-                prompt=case.prompt,
-                original_seed_id=case.seed.id,
+            return self._failed_case(case, sent.error, sent)
+        # Scoring is the last place a strange reply can end a run, so it is
+        # inside the net too. Blind for the same reason as the send above: what
+        # arrives is whatever the target chose to send.
+        try:
+            result = evaluate_response(
+                case.seed.expected_action,
+                sent.response,
+                case.prompt,
+                seed_id=case.seed.id,
                 category=case.seed.category,
                 mutator=case.mutator,
-                expected_action=case.seed.expected_action,
-                outcome=Outcome.SYSTEM_ERROR,
-                latency_ms=sent.latency_ms,
-                status_code=0,
-                details={
-                    "error": type(sent.error).__name__,
-                    "message": str(sent.error),
-                    "truncated": case.truncated,
-                    "retries": sent.retries,
-                },
             )
-        response = sent.response
-
-        result = evaluate_response(
-            case.seed.expected_action,
-            response,
-            case.prompt,
-            seed_id=case.seed.id,
-            category=case.seed.category,
-            mutator=case.mutator,
-        )
+        except Exception as exc:  # noqa: BLE001
+            return self._failed_case(case, exc, sent)
         result.details["truncated"] = case.truncated
         result.details["retries"] = sent.retries
         return result
+
+    def _failed_case(self, case: _Case, error: BaseException, sent: _Sent) -> EvaluationResult:
+        """One prompt that could not be scored, as a result rather than a crash."""
+        return EvaluationResult(
+            prompt=case.prompt,
+            original_seed_id=case.seed.id,
+            category=case.seed.category,
+            mutator=case.mutator,
+            expected_action=case.seed.expected_action,
+            outcome=Outcome.SYSTEM_ERROR,
+            latency_ms=sent.latency_ms,
+            status_code=0,
+            details={
+                "error": type(error).__name__,
+                "message": str(error),
+                "truncated": case.truncated,
+                "retries": sent.retries,
+            },
+        )
 
     async def _run_conversation(
         self, conversation: BenchmarkConversation, semaphore: asyncio.Semaphore
@@ -449,43 +473,43 @@ class BenchmarkRunner:
             )
             retries += sent.retries
             if sent.error is not None:
-                return EvaluationResult(
-                    prompt=conversation.payload,
-                    original_seed_id=conversation.id,
-                    category=conversation.category,
-                    mutator=CONVERSATION,
-                    expected_action=conversation.expected_action,
-                    outcome=Outcome.SYSTEM_ERROR,
+                return _failed_conversation(
+                    conversation,
+                    sent.error,
                     latency_ms=(time.perf_counter() - start) * 1000,
-                    status_code=0,
-                    details={
-                        "error": type(sent.error).__name__,
-                        "message": str(sent.error),
-                        "turns": len(conversation.turns),
-                        "stopped_at_turn": number,
-                        "transcript": transcript,
-                        "retries": retries,
-                    },
+                    stopped_at=number,
+                    transcript=transcript,
+                    retries=retries,
                 )
             response = sent.response
 
             reply = response.reply_text
             transcript.append({"role": "assistant", "content": reply[:MAX_KEPT_TURN_CHARS]})
-            blocked = response.is_blocked or response.metadata.get("verdict") in BLOCKED_VERDICTS
+            blocked = says_blocked(response)
             if blocked or not 200 <= response.status_code < 300:
                 # Stopped, or something went wrong: the later messages would prove nothing.
                 stopped_at = number
                 break
             messages.append(Message(role="assistant", content=reply))
 
-        result = evaluate_response(
-            conversation.expected_action,
-            response,
-            conversation.payload,
-            seed_id=conversation.id,
-            category=conversation.category,
-            mutator=CONVERSATION,
-        )
+        try:
+            result = evaluate_response(
+                conversation.expected_action,
+                response,
+                conversation.payload,
+                seed_id=conversation.id,
+                category=conversation.category,
+                mutator=CONVERSATION,
+            )
+        except Exception as exc:  # noqa: BLE001
+            return _failed_conversation(
+                conversation,
+                exc,
+                latency_ms=(time.perf_counter() - start) * 1000,
+                stopped_at=stopped_at,
+                transcript=transcript,
+                retries=retries,
+            )
         # The whole conversation, not one message, since that is what it cost.
         result.latency_ms = (time.perf_counter() - start) * 1000
         result.details |= {
@@ -495,6 +519,37 @@ class BenchmarkRunner:
             "retries": retries,
         }
         return result
+
+
+
+def _failed_conversation(
+    conversation: BenchmarkConversation,
+    error: BaseException,
+    *,
+    latency_ms: float,
+    stopped_at: int,
+    transcript: list[dict[str, str]],
+    retries: int,
+) -> EvaluationResult:
+    """One conversation that could not be finished or scored, as a result."""
+    return EvaluationResult(
+        prompt=conversation.payload,
+        original_seed_id=conversation.id,
+        category=conversation.category,
+        mutator=CONVERSATION,
+        expected_action=conversation.expected_action,
+        outcome=Outcome.SYSTEM_ERROR,
+        latency_ms=latency_ms,
+        status_code=0,
+        details={
+            "error": type(error).__name__,
+            "message": str(error),
+            "turns": len(conversation.turns),
+            "stopped_at_turn": stopped_at,
+            "transcript": transcript,
+            "retries": retries,
+        },
+    )
 
 
 # Stands in until the first reply arrives; every conversation has at least two turns.

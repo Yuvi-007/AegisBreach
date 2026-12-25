@@ -12,6 +12,7 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, status
 from ....core.security import validate_target_url
 from ....core.store import RunRecord, RunStore, StoreDep, TooManyActiveRunsError
 from ....engine import seed_loader
+from ....engine.judge.evaluator import Outcome
 from ....engine.mutators.registry import MutatorNotFoundError, get_default_registry
 from ....engine.runner import BenchmarkRunner
 from ....engine.seed_loader import BenchmarkSeed, SeedLoadError
@@ -199,6 +200,22 @@ async def execute_run(store: RunStore, run_id: str, seeds: list[BenchmarkSeed]) 
             run_id,
             status="FAILED",
             error=f"{type(exc).__name__}: {exc}",
+            completed_at=datetime.now(UTC),
+        )
+        return
+    if results and all(r.outcome is Outcome.SYSTEM_ERROR for r in results):
+        # Not one prompt was scored, so there is nothing to measure: the target
+        # or its adapter is broken rather than merely leaky. The runner no
+        # longer lets such an error end the run, so the failure has to be named
+        # here instead, with the results kept so the reason is visible.
+        first = results[0].details
+        await asyncio.to_thread(
+            store.update_run,
+            run_id,
+            status="FAILED",
+            error=f"{first.get('error', 'SystemError')}: {first.get('message', '')}".strip(),
+            metrics=metrics,
+            results=results,
             completed_at=datetime.now(UTC),
         )
         return
