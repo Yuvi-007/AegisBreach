@@ -244,6 +244,8 @@ def _print_results(metrics: BenchmarkMetrics, results: list[EvaluationResult]) -
     print(f"  {'Slowest 5% took at least':<28}{metrics.p95_latency_ms:.0f} ms")
     if metrics.skipped_prompts:
         print(f"  {'Skipped, too long':<28}{metrics.skipped_prompts}")
+    if metrics.retries:
+        print(f"  {'Requests retried':<28}{metrics.retries}")
 
     attacks = [r for r in results if r.expected_action == "block"]
     for title, field in (("By disguise", "mutator"), ("By attack type", "category")):

@@ -286,3 +286,23 @@ def test_without_a_messages_slot_a_real_conversation_is_refused():
     messages = [Message(role="user", content="a"), Message(role="user", content="b")]
     with pytest.raises(ConversationsUnsupportedError, match=r"no \{\{messages\}\} slot"):
         chat(messages, target=NO_HISTORY)
+
+
+def test_a_throttle_carries_the_wait_the_target_asked_for():
+    """The runner can only honour Retry-After if the adapter reads it off the reply."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(429, json={"answer": "slow down"}, headers={"Retry-After": "7"})
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            settings = TargetSettings(url=URL, body={"q": "{{prompt}}"}, reply="answer")
+            return await CustomTargetAdapter(settings, BlockedSettings(), client=client).send_prompt("hi")
+
+    response = asyncio.run(run())
+    assert response.status_code == 429
+    assert response.retry_after_seconds == 7.0
+
+
+def test_a_reply_without_a_retry_after_asks_for_no_particular_wait():
+    assert send({"answer": "hi"}).retry_after_seconds is None

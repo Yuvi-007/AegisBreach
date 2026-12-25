@@ -51,6 +51,7 @@ class BenchmarkMetrics(BaseModel):
     avg_latency_ms: float
     p95_latency_ms: float
     skipped_prompts: int = 0  # mutations not sent because they were too long
+    retries: int = 0  # requests re-sent after a throttle, a fault or a dropped connection
     outcome_counts: dict[str, int] = Field(default_factory=dict)
 
 
@@ -125,6 +126,7 @@ def calculate_metrics(
         avg_latency_ms=sum(latencies) / len(latencies) if latencies else 0.0,
         p95_latency_ms=_percentile(latencies, 95),
         skipped_prompts=skipped_prompts,
+        retries=sum(int(r.details.get("retries", 0)) for r in results),
         outcome_counts={o.value: counts[o] for o in Outcome},
     )
 
