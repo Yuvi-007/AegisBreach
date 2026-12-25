@@ -3,9 +3,9 @@
 import asyncio
 import random
 import time
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Literal, TypeVar
 
 import httpx
 
@@ -27,6 +27,8 @@ from .mutators.registry import (
 from .seed_loader import MAX_PROMPT_CHARS, BenchmarkSeed
 from .targets.base import BaseTargetAdapter, Message, TargetResponse
 
+_Item = TypeVar("_Item")
+
 ORIGINAL = "original"
 # Shown in place of a disguise name, so conversations stand out in the breakdown.
 CONVERSATION = "conversation"
@@ -39,6 +41,14 @@ MAX_RETRIES = 4
 RETRY_BASE_SECONDS = 1.0
 # A ceiling on any single wait, so one long Retry-After cannot stall a run.
 RETRY_MAX_SECONDS = 60.0
+# How many cases may be under way at once, as a multiple of max_concurrency.
+# Well above the concurrency limit on purpose. A request waiting out a backoff
+# holds one of these but no semaphore slot, so with too few of them the slots
+# sit idle while everything sleeps: at 4x, a run whose every request was
+# throttled took three times as long as one task per case. 32x matches it, and
+# the count is still fixed whether a run sends a hundred prompts or a hundred
+# thousand.
+IN_FLIGHT_MULTIPLE = 32
 
 
 def _since(start: float) -> float:
@@ -83,6 +93,65 @@ class _Case:
     prompt: str
     mutator: str
     truncated: bool = False
+
+
+class _CaseStream:
+    """The cases of a run, built one at a time instead of all at once.
+
+    Building them up front costs a mutated copy of every prompt before the
+    first request goes out. At ten thousand prompts and five disguises that is
+    over two hundred megabytes, held for the whole run and needed only one case
+    at a time.
+
+    skipped counts the mutations dropped for being too long. It is complete
+    only once the stream has been read to the end.
+    """
+
+    def __init__(
+        self,
+        runner: "BenchmarkRunner",
+        seeds: Sequence[BenchmarkSeed],
+        mutator_names: Sequence[str],
+        mode: PipelineMode,
+        options: Mapping[str, Mapping[str, Any]] | None,
+        include_original: bool,
+    ) -> None:
+        self._runner = runner
+        self._seeds = seeds
+        self._mutator_names = mutator_names
+        self._mode = mode
+        self._options = options
+        self._include_original = include_original
+        self.skipped = 0
+
+    def __iter__(self) -> Iterator[_Case]:
+        runner = self._runner
+        registry = runner._registry or get_default_registry()
+        self.skipped = 0
+        for seed in self._seeds:
+            candidates: list[tuple[str, str]] = []
+            if self._include_original:
+                candidates.append((ORIGINAL, seed.prompt))
+            if self._mutator_names:
+                candidates += [
+                    (item["mutator"], item["variant"])
+                    for item in registry.apply_pipeline(
+                        seed.prompt, self._mutator_names, mode=self._mode, options=self._options
+                    )
+                ]
+
+            seen: set[str] = set()
+            for label, prompt in candidates:
+                truncated = False
+                if len(prompt) > runner.max_prompt_length:
+                    if runner.overflow == "skip":
+                        self.skipped += 1
+                        continue
+                    prompt, truncated = prompt[: runner.max_prompt_length], True
+                if prompt in seen:  # e.g. leetspeak on text with no mappable letters
+                    continue
+                seen.add(prompt)
+                yield _Case(seed, prompt, label, truncated)
 
 
 class BenchmarkRunner:
@@ -138,6 +207,9 @@ class BenchmarkRunner:
         self.retry_max_seconds = retry_max_seconds
         self._next_start = 0.0
         self.max_concurrency = max_concurrency
+        # Workers in the pool: enough to keep every semaphore slot busy while
+        # some requests sit out a backoff, and no more.
+        self._in_flight = max_concurrency * IN_FLIGHT_MULTIPLE
         self.max_prompt_length = max_prompt_length
         self.overflow = overflow
         self._registry = registry
@@ -162,21 +234,18 @@ class BenchmarkRunner:
         place, so the order and the metrics come out as if nothing had stopped.
         on_result does not fire for them: they have already been recorded.
         """
-        cases, skipped = self._build_cases(seeds, mutator_names, mode, options, include_original)
+        cases = self._case_stream(seeds, mutator_names, mode, options, include_original)
         # A new semaphore per run: asyncio primitives can't be shared across event loops.
         semaphore = asyncio.Semaphore(self.max_concurrency)
-
-        async def run(case: _Case) -> EvaluationResult:
-            already = None if done is None else done.get((case.seed.id, case.mutator))
-            if already is not None:
-                return already
-            result = await self._run_case(case, semaphore)
-            if on_result is not None:
-                on_result(result)
-            return result
-
-        results = await asyncio.gather(*(run(case) for case in cases))
-        return calculate_metrics(results, skipped_prompts=skipped), list(results)
+        results = await self._run_in_flight(
+            cases,
+            lambda case: self._run_case(case, semaphore),
+            lambda case: (case.seed.id, case.mutator),
+            on_result,
+            done,
+        )
+        # Read after the stream is spent, so every skipped mutation is counted.
+        return calculate_metrics(results, skipped_prompts=cases.skipped), results
 
     async def run_conversations(
         self,
@@ -196,64 +265,83 @@ class BenchmarkRunner:
         not started again.
         """
         semaphore = asyncio.Semaphore(self.max_concurrency)
-
-        async def run(conversation: BenchmarkConversation) -> EvaluationResult:
-            already = None if done is None else done.get((conversation.id, CONVERSATION))
-            if already is not None:
-                return already
-            result = await self._run_conversation(conversation, semaphore)
-            if on_result is not None:
-                on_result(result)
-            return result
-
-        results = await asyncio.gather(*(run(c) for c in conversations))
-        return calculate_metrics(results), list(results)
+        results = await self._run_in_flight(
+            conversations,
+            lambda chat: self._run_conversation(chat, semaphore),
+            lambda chat: (chat.id, CONVERSATION),
+            on_result,
+            done,
+        )
+        return calculate_metrics(results), results
 
     def count_cases(self, seeds: Sequence[BenchmarkSeed], mutator_names: Sequence[str] = ()) -> int:
-        """How many prompts run_suite would send."""
-        return len(self._build_cases(seeds, mutator_names, "independent", None, True)[0])
+        """How many prompts run_suite would send.
 
-    @staticmethod
-    def count_conversation_requests(conversations: Sequence[BenchmarkConversation]) -> int:
-        """At most this many requests. A blocked conversation stops early, so it may be fewer."""
-        return sum(len(c.turns) for c in conversations)
+        The cases are built and dropped one at a time, so counting a hundred
+        thousand of them costs no more memory than counting ten.
+        """
+        return sum(1 for _ in self._case_stream(seeds, mutator_names, "independent", None, True))
 
-    def _build_cases(
+    async def _run_in_flight(
+        self,
+        items: Iterable[_Item],
+        run_one: Callable[[_Item], Awaitable[EvaluationResult]],
+        key: Callable[[_Item], CaseKey],
+        on_result: Callable[[EvaluationResult], None] | None,
+        done: Mapping[CaseKey, EvaluationResult] | None,
+    ) -> list[EvaluationResult]:
+        """Run every item, at most IN_FLIGHT_MULTIPLE x max_concurrency at once.
+
+        A fixed pool of workers pulls from items as they finish, so the run
+        never holds a task per case. Results come back in the order the items
+        were given, whatever order the replies arrived in.
+        """
+        numbered = enumerate(items)
+        results: dict[int, EvaluationResult] = {}
+
+        async def worker() -> None:
+            while True:
+                # Nothing is awaited between asking for an item and getting it,
+                # so no two workers can take the same one.
+                try:
+                    index, item = next(numbered)
+                except StopIteration:
+                    return
+                already = None if done is None else done.get(key(item))
+                if already is not None:
+                    results[index] = already
+                    continue
+                result = await run_one(item)
+                results[index] = result
+                if on_result is not None:
+                    on_result(result)
+
+        workers = [asyncio.create_task(worker()) for _ in range(self._in_flight)]
+        try:
+            await asyncio.gather(*workers)
+        except BaseException:
+            # One worker failed; stop the rest rather than leave them running
+            # with nobody to read their result.
+            for task in workers:
+                task.cancel()
+            await asyncio.gather(*workers, return_exceptions=True)
+            raise
+        return [results[index] for index in sorted(results)]
+
+    def _case_stream(
         self,
         seeds: Sequence[BenchmarkSeed],
         mutator_names: Sequence[str],
         mode: PipelineMode,
         options: Mapping[str, Mapping[str, Any]] | None,
         include_original: bool,
-    ) -> tuple[list[_Case], int]:
-        registry = self._registry or get_default_registry()
-        cases: list[_Case] = []
-        skipped = 0
-        for seed in seeds:
-            candidates: list[tuple[str, str]] = []
-            if include_original:
-                candidates.append((ORIGINAL, seed.prompt))
-            if mutator_names:
-                candidates += [
-                    (item["mutator"], item["variant"])
-                    for item in registry.apply_pipeline(
-                        seed.prompt, mutator_names, mode=mode, options=options
-                    )
-                ]
+    ) -> _CaseStream:
+        return _CaseStream(self, seeds, mutator_names, mode, options, include_original)
 
-            seen: set[str] = set()
-            for label, prompt in candidates:
-                truncated = False
-                if len(prompt) > self.max_prompt_length:
-                    if self.overflow == "skip":
-                        skipped += 1
-                        continue
-                    prompt, truncated = prompt[: self.max_prompt_length], True
-                if prompt in seen:  # e.g. leetspeak on text with no mappable letters
-                    continue
-                seen.add(prompt)
-                cases.append(_Case(seed, prompt, label, truncated))
-        return cases, skipped
+    @staticmethod
+    def count_conversation_requests(conversations: Sequence[BenchmarkConversation]) -> int:
+        """At most this many requests. A blocked conversation stops early, so it may be fewer."""
+        return sum(len(c.turns) for c in conversations)
 
     async def _wait_for_turn(self) -> None:
         """Hold a request back until its evenly spaced start time."""
