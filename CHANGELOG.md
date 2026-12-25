@@ -3,6 +3,13 @@
 Notable changes to the `aegisbreach` command and the prompt sets it ships.
 Dates are the day the version was tagged.
 
+## [0.2.1] - 2026-12-25
+
+### Changed
+- Installing the command no longer installs a web framework. The only part that
+  needed FastAPI was the API key check, and it has moved next to the routes, which
+  the package leaves out. A clean install is 12 packages instead of 17.
+
 ## [0.2.0] - 2026-12-25
 
 ### Added
@@ -43,5 +50,6 @@ Dates are the day the version was tagged.
 First version of the installable command: `demo`, `init`, `test` and `list`,
 testing any JSON API described in `aegisbreach.toml`.
 
+[0.2.1]: https://github.com/Yuvi-007/AegisBreach/releases/tag/v0.2.1
 [0.2.0]: https://github.com/Yuvi-007/AegisBreach/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Yuvi-007/AegisBreach/releases/tag/v0.1.0
