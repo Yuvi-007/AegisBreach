@@ -40,6 +40,7 @@ Thumbs.db
 .history/
 *.sqlite3*
 
-# Reports written by scripts/gate_survive_contact.py
+# Reports written by the scripts/ demonstrations
 .gate/
 .gate-smoke/
+.baseline-demo/

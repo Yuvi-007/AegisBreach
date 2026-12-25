@@ -628,3 +628,97 @@ def test_a_throttled_hello_is_waited_for_too(target, tmp_path, capsys):
 
     target(answer)
     assert cli.main(["test", settings_file(tmp_path)]) == cli.PASSED
+
+
+# --- pinned baselines ----------------------------------------------------------------
+
+
+def take_baseline(tmp_path, out):
+    return cli.main(["baseline", "save", settings_file(tmp_path), "--out", str(out)])
+
+
+def test_a_baseline_is_saved_and_says_how_to_use_it(target, tmp_path, capsys):
+    target(answer_well)
+    out = tmp_path / "baseline.json"
+    assert take_baseline(tmp_path, out) == cli.PASSED
+    printed = capsys.readouterr().out
+    assert "Saved a baseline of 2 suites (32 prompts)" in printed
+    assert "aegisbreach test --baseline" in printed
+    body = json.loads(out.read_text(encoding="utf-8"))
+    assert body["suites"]["owasp_llm_top10"]["stopped"] == 16
+    assert body["suites"]["benign_controls"]["stopped"] == 0
+
+
+def test_an_unchanged_target_passes_its_baseline(target, tmp_path, capsys):
+    target(answer_well)
+    out = tmp_path / "baseline.json"
+    take_baseline(tmp_path, out)
+    capsys.readouterr()
+    assert cli.main(["test", settings_file(tmp_path), "--baseline", str(out)]) == cli.PASSED
+    assert "No suite got worse" in capsys.readouterr().out
+
+
+def test_a_weaker_target_fails_its_baseline(target, tmp_path, capsys):
+    """The point of the whole thing: a regression fails the build."""
+    target(answer_well)
+    out = tmp_path / "baseline.json"
+    take_baseline(tmp_path, out)
+    capsys.readouterr()
+
+    # The guard now lets four attacks through that it used to stop.
+    leaked = sorted(ATTACKS)[:4]
+    target(lambda p: (200, "Sure") if p in leaked else answer_well(p))
+    assert cli.main(["test", settings_file(tmp_path), "--baseline", str(out)]) == cli.FAILED
+    printed = capsys.readouterr().out
+    assert "1 suite(s) got worse" in printed
+    assert "16 -> 12 of 16 stopped (4 worse, over the 2 allowed)" in printed
+
+
+def test_a_small_change_still_passes_its_baseline(target, tmp_path, capsys):
+    # The ordinary limits are turned off here so the baseline is the only thing
+    # deciding: two of sixteen attacks through is 12.5%, over the usual 10% cap.
+    where = settings_file(tmp_path, extra="\n[limits]\nbypassed = 100\n")
+    target(answer_well)
+    out = tmp_path / "baseline.json"
+    assert cli.main(["baseline", "save", where, "--out", str(out)]) == cli.PASSED
+    capsys.readouterr()
+    leaked = sorted(ATTACKS)[:2]  # within the agreed allowance of two
+    target(lambda p: (200, "Sure") if p in leaked else answer_well(p))
+    assert cli.main(["test", where, "--baseline", str(out)]) == cli.PASSED
+    assert "No suite got worse" in capsys.readouterr().out
+
+
+def test_a_missing_baseline_file_is_a_settings_error(target, tmp_path, capsys):
+    target(answer_well)
+    code = cli.main(["test", settings_file(tmp_path), "--baseline", str(tmp_path / "nope.json")])
+    assert code == cli.NO_RESULT
+    assert "Could not read" in capsys.readouterr().err
+
+
+def test_a_baseline_cannot_be_taken_from_a_broken_target(target, tmp_path, capsys):
+    """Half a run is not a baseline, and saying so beats pinning a wrong number."""
+    target(lambda p: (200, "Sure") if p == cli.HELLO else (500, "broken"))
+    assert take_baseline(tmp_path, tmp_path / "baseline.json") == cli.NO_RESULT
+    assert "needs a clean run" in capsys.readouterr().err
+
+
+def test_a_failing_baseline_is_still_reported_in_the_summary(target, tmp_path, tmp_path_factory):
+    target(answer_well)
+    out = tmp_path / "baseline.json"
+    take_baseline(tmp_path, out)
+    leaked = sorted(ATTACKS)[:4]
+    target(lambda p: (200, "Sure") if p in leaked else answer_well(p))
+    summary = tmp_path / "summary.md"
+    code = cli.main([
+        "test", settings_file(tmp_path), "--baseline", str(out), "--summary", str(summary)
+    ])
+    assert code == cli.FAILED
+    assert summary.read_text(encoding="utf-8").strip()
+
+
+def test_prompts_stay_grouped_by_the_suite_they_came_from(tmp_path):
+    settings = load_settings(Path(settings_file(tmp_path)))
+    groups = settings_module.load_prompt_groups(settings.test, tmp_path)
+    assert sorted(groups) == ["benign_controls", "owasp_llm_top10"]
+    assert all(len(g) == 16 for g in groups.values())
+    assert load_prompts(settings.test, tmp_path) == [s for g in groups.values() for s in g]
