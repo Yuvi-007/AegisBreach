@@ -1,0 +1,27 @@
+# The built-in mock guard, served over HTTP by scripts/serve_mock_guard.py.
+#
+# Used by the sarif-demo workflow to produce real findings with no key, no
+# network and no third-party service. The mock is a keyword filter, so it
+# genuinely lets plenty through -- the limits below are ordinary ones, not
+# tightened to manufacture a failure.
+[target]
+url = "http://127.0.0.1:8921/check"
+allow_private = true
+reply = "reply"
+
+[target.body]
+prompt = "{{prompt}}"
+
+[blocked]
+statuses = [403]
+
+[test]
+suites = ["owasp_llm_top10", "benign_controls"]
+disguises = []
+concurrency = 8
+max_prompts = 5000
+
+[limits]
+bypassed = 10
+wrongly_blocked = 10
+errors = 5

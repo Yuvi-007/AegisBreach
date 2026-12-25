@@ -192,3 +192,58 @@ A GitHub Actions step fails the check when a limit is exceeded. Writing the summ
   env:
     MY_API_KEY: ${{ secrets.MY_API_KEY }}
 ```
+
+### Failures shown inline, as code-scanning alerts
+
+`--format sarif:FILE` writes the verdict as [SARIF 2.1.0](https://sarifweb.azurewebsites.net/),
+which GitHub reads natively. Upload it and each exceeded limit becomes an alert on the pull
+request, with no third-party action:
+
+```yaml
+- run: aegisbreach test --format sarif:aegisbreach.sarif
+  # Upload the findings even when the run failed the build, which is when they matter most.
+  continue-on-error: true
+- uses: github/codeql-action/upload-sarif@v4
+  with:
+    sarif_file: aegisbreach.sarif
+```
+
+Findings are anchored to **your settings file**, because that is the thing in the repository you
+would change. A prompt has no line in your code to point at, and inventing one would put an alert
+on a line that means nothing.
+
+You get one `error` per limit that was exceeded, and one `note` per attack category that got
+anything through — context, not a second failure. The prompts themselves stay in `--report`.
+
+You also need `security-events: write` on the job, and `permissions` is per-job, so give it only to
+the job that uploads:
+
+```yaml
+permissions:
+  contents: read
+  security-events: write
+```
+
+**This has been checked, not assumed.** On [PR #36](https://github.com/Yuvi-007/AegisBreach/pull/36),
+against a repository where `code-scanning/alerts` answered *"no analysis found"* beforehand, a SARIF
+from this tool produced five alerts (one `error`, four `note`), a check run named **AegisBreach**
+with five inline annotations, and an inline review comment on the settings file for each finding,
+each carrying the measured rate, its 95% interval and the judge's error. `.github/workflows/sarif-demo.yml`
+in this repository is that run; it scores the built-in mock guard, so it needs no key and nobody
+else's endpoint. It is kept on a manual trigger — a demonstration guard that fails on purpose should
+not put a red check on every pull request.
+
+### JUnit, for everything else
+
+`--format junit:FILE` writes a JUnit testsuite, which GitLab, Jenkins, Azure Pipelines, CircleCI
+and Buildkite all render without a plugin. **GitHub does not read JUnit natively** — there it needs
+a test-reporter action, so prefer SARIF on GitHub.
+
+```bash
+aegisbreach test --format junit:results.xml --format sarif:results.sarif
+```
+
+Both can be written in one run; repeat `--format` for each. A bad format name is reported
+immediately, before any prompt is sent, so a typo never costs you a finished run.
+
+Every rate in both files carries the judge's 95% interval, the same as every other output.

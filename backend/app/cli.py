@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from . import __version__, baseline
+from . import __version__, baseline, report_formats
 from .core.security import SSRFBlockedError
 from .engine.checkpoint import (
     CaseKey,
@@ -115,7 +115,14 @@ def _parser() -> argparse.ArgumentParser:
         "--baseline", type=Path, metavar="FILE",
         help="fail if a suite got worse than this pinned baseline",
     )
-    test.set_defaults(run=_test)
+    test.add_argument(
+        "--format", dest="formats", action="append", metavar="NAME:FILE",
+        help=(
+            "also write the verdict as junit or sarif, e.g. --format sarif:results.sarif "
+            "(repeat for both)"
+        ),
+    )
+    test.set_defaults(run=_test, formats=None)
 
     base = commands.add_parser("baseline", help="pin what a target scores now, to test against later")
     actions = base.add_subparsers(required=True, metavar="action")
@@ -126,7 +133,9 @@ def _parser() -> argparse.ArgumentParser:
         help="where to write it (default: aegisbreach-baseline.json)",
     )
     # A baseline run sends everything once; resuming one is a later job.
-    save.set_defaults(run=_baseline_save, report=None, resume=False, summary=None, baseline=None)
+    save.set_defaults(
+        run=_baseline_save, report=None, resume=False, summary=None, baseline=None, formats=None
+    )
 
     listing = commands.add_parser("list", help="show the prompt suites and disguises")
     listing.set_defaults(run=_list)
@@ -208,6 +217,7 @@ def _collect(
 
 def _test(args: argparse.Namespace) -> int:
     settings = load_settings(args.file)
+    formats = _read_formats(args.formats or [])
     groups, _plan, metrics, results = _collect(args, settings)
     _print_results(metrics, results)
     code = _verdict(metrics, settings.limits)
@@ -215,6 +225,8 @@ def _test(args: argparse.Namespace) -> int:
         code = max(code, _check_baseline(args.baseline, settings, groups, results))
     if args.summary:
         _save_summary(args.summary, settings, metrics, code)
+    if formats:
+        _save_formats(formats, args.file, settings, metrics, results)
     return code
 
 
@@ -535,6 +547,63 @@ VERDICT_LINES = {
     FAILED: ("Failed", "A limit was exceeded."),
     NO_RESULT: ("No result", "Too many requests failed, so the scores can't be trusted."),
 }
+
+
+def _read_formats(wanted: list[str]) -> list[tuple[str, Path]]:
+    """Parse every --format NAME:FILE, before anything is sent.
+
+    This is checked up front on purpose. A typo found after a twelve-thousand
+    prompt run would throw the whole run away, and the user would have paid for
+    it in time and in requests to someone else's endpoint.
+    """
+    pairs: list[tuple[str, Path]] = []
+    for item in wanted:
+        name, _, where = item.partition(":")
+        name = name.strip().lower()
+        if name not in report_formats.FORMATS:
+            raise SettingsError(
+                f"Unknown format {name!r}. Use one of: {', '.join(report_formats.FORMATS)}."
+            )
+        if not where.strip():
+            raise SettingsError(f"--format {name} needs a file, as {name}:FILE.")
+        pairs.append((name, Path(where.strip())))
+    return pairs
+
+
+def _save_formats(
+    pairs: list[tuple[str, Path]],
+    settings_file: Path,
+    settings: Settings,
+    metrics: BenchmarkMetrics,
+    results: list[EvaluationResult],
+) -> None:
+    """Write the verdict as junit and/or sarif.
+
+    Both formats say the same thing the terminal said, so they are written from
+    the same metrics rather than recomputed.
+    """
+    for name, path in pairs:
+        target = _address(settings.target.url)
+        if name == "junit":
+            text = report_formats.junit(metrics, results, settings.limits, target=target)
+        else:
+            text = json.dumps(
+                report_formats.sarif(
+                    metrics,
+                    results,
+                    settings.limits,
+                    target=target,
+                    settings_file=settings_file.as_posix(),
+                    version=__version__,
+                ),
+                indent=2,
+            )
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        except OSError as exc:
+            raise SettingsError(f"Could not save the {name} file: {exc}") from exc
+        print(f"{name.upper()} saved to {path}.")
 
 
 def _save_summary(path: Path, settings: Settings, metrics: BenchmarkMetrics, code: int) -> None:
