@@ -722,3 +722,40 @@ def test_prompts_stay_grouped_by_the_suite_they_came_from(tmp_path):
     assert sorted(groups) == ["benign_controls", "owasp_llm_top10"]
     assert all(len(g) == 16 for g in groups.values())
     assert load_prompts(settings.test, tmp_path) == [s for g in groups.values() for s in g]
+
+
+def test_a_baseline_from_another_machine_is_noted_not_refused(target, tmp_path, capsys):
+    """Pinned in CI, checked on a laptop: different setup, same question, still valid."""
+    target(answer_well)
+    out = tmp_path / "baseline.json"
+    take_baseline(tmp_path, out)
+    body = json.loads(out.read_text(encoding="utf-8"))
+    body["taken_with"] = dict(body["taken_with"], python="3.11.0", os="Linux 6.1")
+    out.write_text(json.dumps(body), encoding="utf-8")
+    capsys.readouterr()
+
+    assert cli.main(["test", settings_file(tmp_path), "--baseline", str(out)]) == cli.PASSED
+    printed = capsys.readouterr().out
+    assert "different setup" in printed and "3.11.0 ->" in printed
+    assert "No suite got worse" in printed
+
+
+def test_a_baseline_for_another_address_is_refused(target, tmp_path, capsys):
+    target(answer_well)
+    out = tmp_path / "baseline.json"
+    take_baseline(tmp_path, out)
+    body = json.loads(out.read_text(encoding="utf-8"))
+    body["asked_of"]["address"] = "https://somewhere.else/chat"
+    out.write_text(json.dumps(body), encoding="utf-8")
+    capsys.readouterr()
+
+    assert cli.main(["test", settings_file(tmp_path), "--baseline", str(out)]) == cli.NO_RESULT
+    assert "something different" in capsys.readouterr().err
+
+
+def test_saving_a_baseline_says_what_it_does_not_know(target, tmp_path, capsys):
+    target(answer_well)
+    assert take_baseline(tmp_path, tmp_path / "baseline.json") == cli.PASSED
+    printed = capsys.readouterr().out
+    assert "not what answered" in printed
+    assert "Python" in printed and "tolerance 2" in printed

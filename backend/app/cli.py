@@ -231,6 +231,8 @@ def _check_baseline(
     except baseline.BaselineError as exc:
         raise SettingsError(str(exc)) from exc
     print(f"\nAgainst the baseline in {path}")
+    if (note := baseline.environment_note(now, reference)) is not None:
+        print(f"  Note: {note}. Counts can move a little between setups.")
     if not worse:
         print(f"  No suite got worse by more than {reference['tolerance']} prompts.")
         return PASSED
@@ -247,7 +249,11 @@ def _measure(
 ) -> dict[str, Any]:
     """A baseline body from this run. Only pinned suites count, not files."""
     pinned = {name: groups[name] for name in settings.test.suites if name in groups}
-    return baseline.measure(pinned, results, disguises=settings.test.disguises)
+    return baseline.measure(
+        pinned, results,
+        disguises=settings.test.disguises,
+        asked=baseline.asked_of(settings.target, settings.blocked),
+    )
 
 
 def _baseline_save(args: argparse.Namespace) -> int:
@@ -260,7 +266,12 @@ def _baseline_save(args: argparse.Namespace) -> int:
     except baseline.BaselineError as exc:
         raise SettingsError(str(exc)) from exc
     total = sum(row["total"] for row in body["suites"].values())
+    taken = body["taken_with"]
     print(f"\nSaved a baseline of {len(body['suites'])} suites ({total} prompts) to {args.out}")
+    print(f"  Taken with aegisbreach {taken['aegisbreach']}, "
+          f"Python {taken['python']}, {taken['os']}, tolerance {body['tolerance']}.")
+    print(f"  It records what was asked of {body['asked_of']['address']}, not what answered: "
+          "the same settings pointed at a different target will compare without complaint.")
     print(f"Fail a build on a regression with: aegisbreach test --baseline {args.out}")
     return PASSED
 

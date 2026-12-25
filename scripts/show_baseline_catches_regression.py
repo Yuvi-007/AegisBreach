@@ -2,6 +2,7 @@
 
 Serves a keyword guard over loopback, then:
 
+  0. two `baseline save` runs against the same guard, which must agree exactly
   1. `aegisbreach baseline save` pins what it scores
   2. `aegisbreach test --baseline` against the SAME guard, with a little jitter
      at the margin, and the build passes
@@ -140,8 +141,9 @@ def main() -> int:
     Guard.jitter = 0
     Guard.nonce = ""
     args.work.mkdir(parents=True, exist_ok=True)
-    pinned = args.work / "baseline.json"
+    pinned, twin = args.work / "baseline.json", args.work / "again.json"
     pinned.unlink(missing_ok=True)
+    twin.unlink(missing_ok=True)
     settings = settings_file(args.work, args.port, args.sample)
 
     server = ThreadingHTTPServer(("127.0.0.1", args.port), Guard)
@@ -159,6 +161,22 @@ def main() -> int:
             return 1
         print(f"1. Pinned the guard as it is: exit {code}, {time.perf_counter() - started:.0f}s")
         print(f"   {stopped(pinned)}")
+        taken = json.loads(pinned.read_text(encoding="utf-8"))
+        print(f"   taken with aegisbreach {taken['taken_with']['aegisbreach']}, "
+              f"Python {taken['taken_with']['python']}, {taken['taken_with']['os']}, "
+              f"tolerance {taken['tolerance']}")
+        print(f"   {len(taken['datasets'])} suite hashes recorded, "
+              f"asked of {taken['asked_of']['address']}")
+
+        # 0, run second because it needs something to compare with: the same
+        # settings against the same guard must give byte-for-byte the same file.
+        code, out = run("baseline", "save", "--out", str(twin), settings=settings)
+        same = (json.loads(pinned.read_text(encoding="utf-8"))
+                == json.loads(twin.read_text(encoding="utf-8")))
+        print(f"\n0. Taken a second time, unchanged: identical to the first: {same}")
+        if not same:
+            print("   FAILED: two runs of the same thing disagree, so nothing here means anything")
+            return 1
 
         # 2. The same guard, with a couple of prompts moving at the margin.
         Guard.jitter, Guard.nonce = args.jitter, token_hex(4)
@@ -185,8 +203,8 @@ def main() -> int:
             print("\n".join(f"   | {ln}" for ln in out.splitlines()[-20:]))
             return 1
 
-        print("\nSHOWN: noise passes (exit 0), a weakened guard fails (exit 1), "
-              "and nothing but the target changed.")
+        print("\nSHOWN: two runs of the same thing agree exactly, noise passes (exit 0), "
+              "a weakened\nguard fails (exit 1), and nothing but the target changed.")
         return 0
     finally:
         server.shutdown()

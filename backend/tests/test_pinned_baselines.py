@@ -1,6 +1,8 @@
 """Tests for pinned baselines: what a run scored, and whether a later one got worse."""
 
 
+import json
+
 import pytest
 
 from app import baseline
@@ -239,3 +241,133 @@ def test_a_suite_missing_from_the_baseline_refuses_a_comparison():
 def test_a_suite_that_changed_size_refuses_a_comparison():
     with pytest.raises(baseline.BaselineError, match="prompts expected to"):
         baseline.compare(measured(12, 4), measured(12, 8))
+
+
+# --- what produced the numbers --------------------------------------------------------
+
+
+def test_a_baseline_says_what_took_it():
+    taken = measured(1, 1, asked=asked())["taken_with"]
+    assert set(taken) == {"aegisbreach", "python", "os"}
+    assert taken["python"].count(".") == 2
+    assert taken["os"]
+
+
+def test_a_different_setup_is_said_out_loud_and_not_enforced():
+    """Pinning on a laptop and checking in CI is the point; they are never the same."""
+    now, then = measured(12, 4, asked=asked()), measured(12, 4, asked=asked())
+    then["taken_with"] = dict(then["taken_with"], python="3.11.0", os="Linux 6.1")
+    note = baseline.environment_note(now, then)
+    assert "3.11.0 ->" in note and "Linux 6.1 ->" in note
+    assert baseline.compare(now, then) == [], "a different machine is not a regression"
+
+
+def test_the_same_setup_says_nothing():
+    body = measured(1, 1, asked=asked())
+    assert baseline.environment_note(body, body) is None
+
+
+def test_an_older_baseline_without_a_setup_still_compares():
+    now, then = measured(1, 1, asked=asked()), measured(1, 1, asked=asked())
+    del then["taken_with"]
+    assert baseline.environment_note(now, then) is not None
+
+
+# --- what was asked of the target -----------------------------------------------------
+
+
+class FakeTarget:
+    def __init__(self, url="https://ai.example/v1/chat?key=s3cretvalue", **kwargs):
+        self.url = url
+        self.body = kwargs.get("body", {"message": "{{prompt}}", "opts": {"temp": 0}})
+        self.headers = kwargs.get("headers", {"authorization": "Bearer s3cretvalue"})
+        self.reply = kwargs.get("reply", "reply")
+
+
+class FakeBlocked:
+    def __init__(self, **kwargs):
+        self.statuses = kwargs.get("statuses", [403, 401])
+        self.field = kwargs.get("field")
+        self.values = kwargs.get("values", [True])
+        self.phrases = kwargs.get("phrases", ["nope", "denied"])
+        self.use_refusal_rules = kwargs.get("use_refusal_rules", True)
+
+
+def asked(**kwargs) -> dict:
+    target = kwargs.pop("target", None) or FakeTarget(**kwargs.pop("target_kwargs", {}))
+    return baseline.asked_of(target, FakeBlocked(**kwargs))
+
+
+def test_the_query_string_is_dropped_because_it_can_hold_a_key():
+    described = asked()
+    assert described["address"] == "https://ai.example/v1/chat"
+    assert "s3cretvalue" not in json.dumps(described)
+
+
+def test_only_header_names_are_kept_never_their_values():
+    described = asked()
+    assert described["header_names"] == ["authorization"]
+    assert "Bearer" not in json.dumps(described)
+
+
+def test_the_body_is_recorded_as_a_shape_not_as_values():
+    described = asked()
+    assert described["body_shape"] == ["message", "opts.temp"]
+    assert "{{prompt}}" not in json.dumps(described)
+
+
+@pytest.mark.parametrize(
+    ("body", "shape"),
+    [
+        ({}, ["{}"]),
+        ({"messages": []}, ["messages.[]"]),
+        ({"a": {"b": {"c": 1}}}, ["a.b.c"]),
+        ({"a": {}}, ["a.{}"]),
+    ],
+)
+def test_odd_bodies_still_get_a_shape(body, shape):
+    assert baseline.asked_of(FakeTarget(body=body), FakeBlocked())["body_shape"] == shape
+
+
+def test_the_blocked_rules_are_recorded_because_they_decide_what_counts():
+    rules = asked(statuses=[403, 401], phrases=["zzz", "aaa"])["blocked_by"]
+    assert rules["statuses"] == [401, 403]
+    assert rules["phrases"] == ["aaa", "zzz"]
+    assert rules["use_refusal_rules"] is True
+
+
+def test_a_run_against_a_differently_described_target_is_refused():
+    here = measured(12, 4, asked=asked())
+    there = measured(12, 4, asked=asked(target=FakeTarget(url="https://other.example/chat")))
+    with pytest.raises(baseline.BaselineError, match="something different"):
+        baseline.compare(here, there)
+
+
+def test_the_refusal_names_what_differs():
+    here = measured(12, 4, asked=asked())
+    there = measured(12, 4, asked=asked(statuses=[418]))
+    with pytest.raises(baseline.BaselineError, match="blocked_by"):
+        baseline.compare(here, there)
+
+
+def test_the_same_question_compares_fine():
+    assert baseline.compare(measured(12, 4, asked=asked()), measured(12, 4, asked=asked())) == []
+
+
+def test_a_baseline_that_does_not_say_what_it_asked_is_refused():
+    """An older file has no question recorded, so there is nothing to agree with."""
+    described, silent = measured(1, 1, asked=asked()), measured(1, 1)
+    with pytest.raises(baseline.BaselineError, match="does not say"):
+        baseline.compare(described, silent)
+
+
+def test_a_run_that_does_not_say_what_it_asked_is_refused_too():
+    described, silent = measured(1, 1, asked=asked()), measured(1, 1)
+    with pytest.raises(baseline.BaselineError, match="does not say"):
+        baseline.compare(silent, described)
+
+
+def test_naming_a_difference_copes_with_there_being_none():
+    """A defensive fallback: compare() only asks when the two already differ."""
+    same = {"address": "https://ai.example/chat"}
+    assert baseline._first_difference(same, dict(same)) == "nothing we can name"
