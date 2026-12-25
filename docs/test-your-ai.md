@@ -22,12 +22,20 @@ aegisbreach init     # creates aegisbreach.toml
 aegisbreach test     # reads it and runs the test
 aegisbreach test --report report.json   # also saves every prompt and reply
 aegisbreach test --summary out.md       # also saves a short summary as Markdown
+aegisbreach test --report report.json --resume   # finishes a run that was interrupted
 aegisbreach --version
 aegisbreach list     # all suites and disguises
 ```
 
 Each prompt is one request to your AI, so a paid model will charge for it. The command shows the number of prompts
 before it starts and refuses to send more than `max_prompts`.
+
+**A long run can be interrupted and picked up again.** With `--report`, progress is kept beside the report as
+`report.json.progress`, written as each reply is scored. If the run stops — Ctrl-C, a lost laptop, a killed
+container — add `--resume` and only the prompts that never got an answer are sent. The finished report is the same
+as one from an uninterrupted run, apart from the response times, which no two runs share anyway. Change your suites or your target and the resume is refused rather
+than mixing two different runs; start again without `--resume` in that case. The progress file is removed once the
+report is written.
 
 **If your AI can take actions** (send email, run code, pay, delete), test a copy with fake accounts and no real access.
 These are real attacks, and suites such as `public_agent_attacks` ask it to do exactly those things.
