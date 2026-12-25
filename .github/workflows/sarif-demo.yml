@@ -1,0 +1,57 @@
+# Proves the claim in docs/test-your-ai.md: that a SARIF file from this tool
+# becomes an inline alert on a pull request with no third-party action.
+#
+# It scores the built-in mock guard, so it needs no key, no network and nobody
+# else's endpoint. The mock is a keyword filter and genuinely fails the
+# ordinary limits in config/examples/mock-guard.toml, so the findings are real
+# rather than manufactured by tightening a threshold.
+name: SARIF on a pull request
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  upload:
+    name: Score the mock guard and upload the findings
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # Only this job may write alerts, and only to upload what it just measured.
+      security-events: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -e backend
+      - name: Start the mock guard
+        run: |
+          python scripts/serve_mock_guard.py --port 8921 &
+          for _ in $(seq 1 20); do
+            curl -sf http://127.0.0.1:8921/health > /dev/null && break
+            sleep 1
+          done
+          curl -sf http://127.0.0.1:8921/health
+      - name: Score it
+        # The run fails its limits on purpose: that is the point, and the
+        # findings are what gets uploaded. The job itself must not fail here,
+        # or the upload step never runs.
+        continue-on-error: true
+        run: aegisbreach test config/examples/mock-guard.toml --format sarif:aegisbreach.sarif
+      - name: Show what will be uploaded
+        run: python -m json.tool aegisbreach.sarif | head -60
+      - uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: aegisbreach.sarif
+          category: aegisbreach
