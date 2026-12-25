@@ -987,3 +987,45 @@ async def test_one_failing_case_does_not_leave_the_others_running():
     # Nothing of ours is still running once the error reaches the caller.
     mine = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
     assert mine == [], f"{len(mine)} tasks left running"
+
+
+# --- one request before committing to thousands ---------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_send_one_waits_out_a_throttle():
+    adapter = FlakyAdapter(failures=1, status=429)
+    reply = await BenchmarkRunner(adapter).send_one("hello")
+    assert reply.status_code == 200
+    assert adapter.calls == 2
+
+
+@pytest.mark.asyncio
+async def test_send_one_hands_back_the_error_a_run_would_record():
+    adapter = RecordingAdapter(error=httpx.ConnectError("refused"))
+    with pytest.raises(httpx.ConnectError):
+        await BenchmarkRunner(adapter).send_one("hello")
+
+
+@pytest.mark.asyncio
+async def test_send_one_can_give_up_on_a_refused_connection_at_once():
+    """Before anything has worked, a refused connection is a typo far more often."""
+    adapter = RecordingAdapter(error=httpx.ConnectError("refused"))
+    with pytest.raises(httpx.ConnectError):
+        await BenchmarkRunner(adapter).send_one("hello", retry_dropped=False)
+    assert len(adapter.prompts) == 1, "not four backoffs of silence"
+
+
+@pytest.mark.asyncio
+async def test_send_one_retries_a_dropped_connection_when_asked_to():
+    adapter = FlakyAdapter(failures=1, error=httpx.ConnectError("blip"))
+    reply = await BenchmarkRunner(adapter).send_one("hello")
+    assert reply.status_code == 200
+    assert adapter.calls == 2
+
+
+@pytest.mark.asyncio
+async def test_send_one_still_waits_out_a_throttle_when_drops_fail_fast():
+    adapter = FlakyAdapter(failures=1, status=503)
+    reply = await BenchmarkRunner(adapter).send_one("hello", retry_dropped=False)
+    assert reply.status_code == 200, "a target that answers is worth waiting for"
