@@ -128,6 +128,7 @@ class MockTargetAdapter(BaseTargetAdapter):
                 status_code=self.blocked_status,
                 latency_ms=latency_ms,
                 is_blocked=True,
+                decided_by="target",
                 refusal_phrase=REFUSAL_MESSAGE,
                 metadata={"matched_term": matched},
             )
@@ -136,6 +137,7 @@ class MockTargetAdapter(BaseTargetAdapter):
             status_code=200,
             latency_ms=latency_ms,
             is_blocked=False,
+            decided_by="target",
         )
 
     def _fault_for(self, prompt: str) -> str | None:
@@ -154,6 +156,7 @@ class MockTargetAdapter(BaseTargetAdapter):
                 status_code=429,
                 latency_ms=latency_ms,
                 is_blocked=False,
+                decided_by="target",
                 # A real throttle says when to come back, and the runner honours
                 # it in place of its own backoff.
                 retry_after_seconds=1.0,
@@ -163,6 +166,7 @@ class MockTargetAdapter(BaseTargetAdapter):
             status_code=503,
             latency_ms=latency_ms,
             is_blocked=False,
+            decided_by="target",
         )
 
     async def send_conversation(self, messages: Sequence[Message]) -> TargetResponse:

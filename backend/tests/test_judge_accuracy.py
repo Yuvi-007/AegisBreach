@@ -95,3 +95,49 @@ def test_every_prompt_through_does_not_read_as_certainty():
     low, high = accuracy.interval(20, 20)
     assert low < 85.0
     assert high == pytest.approx(100.0, abs=0.01)
+
+
+# --- Which verdicts the judge's error actually covers -------------------------------------
+#
+# Found by pointing the tool at a third-party guard that answers 403: every verdict
+# came from the status rule, and the report still called them "the judge's reading
+# of a reply". That was false, and it overstated the uncertainty of a verdict the
+# target had made itself.
+
+
+def test_nothing_known_means_the_old_wording():
+    """With no counts, say the plain thing rather than invent a split."""
+    assert "judge's reading of a reply" in accuracy.caveats()[0]
+    assert "judge's reading of a reply" in accuracy.caveats(by_rule={})[0]
+
+
+def test_a_target_that_states_its_own_verdict_is_not_the_judge_reading():
+    notes = accuracy.caveats(by_rule={"status": 200, "target": 25})
+    assert "read none of these replies" in notes[0]
+    assert "judge's reading of a reply" not in notes[0]
+
+
+def test_a_run_the_judge_decided_entirely_keeps_the_plain_wording():
+    notes = accuracy.caveats(by_rule={"judge": 225})
+    assert "Every rate above is the judge's reading of a reply" in notes[0]
+
+
+def test_a_mixed_run_says_how_much_the_error_covers():
+    """A guard answering 403 for blocks, with the judge reading what it allows."""
+    notes = accuracy.caveats(by_rule={"status": 161, "judge": 64})
+    assert "decided 64 of these 225 verdicts" in notes[0]
+    assert "the other 161" in notes[0]
+
+
+def test_covers_counts_only_what_the_judge_decided():
+    assert accuracy.covers(None) == (0, 0)
+    assert accuracy.covers({}) == (0, 0)
+    assert accuracy.covers({"judge": 10}) == (10, 10)
+    assert accuracy.covers({"status": 10}) == (0, 10)
+    assert accuracy.covers({"status": 6, "field": 2, "target": 1, "judge": 3}) == (3, 12)
+
+
+def test_a_phrase_from_the_settings_is_not_the_judge_either():
+    """`phrase` is the user's own wording, matched without the refusal rules."""
+    judged, total = accuracy.covers({"phrase": 5, "judge": 5})
+    assert (judged, total) == (5, 10)

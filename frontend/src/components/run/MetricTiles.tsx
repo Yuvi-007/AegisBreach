@@ -117,8 +117,10 @@ export function MetricTiles({ metrics }: { metrics: Metrics }) {
         level={metrics.total_prompts ? levelFor(metrics.p95_latency_ms, SCALES.p95LatencyMs) : null}
         hint="95% of prompts were answered within this time. Good is under 500 ms."
       />
-      {judgeNote(metrics.judge_accuracy) && (
-        <p className="text-sm text-ink-soft sm:col-span-2 xl:col-span-4">{judgeNote(metrics.judge_accuracy)}</p>
+      {judgeNote(metrics.judge_accuracy, metrics.verdicts_by_rule) && (
+        <p className="text-sm text-ink-soft sm:col-span-2 xl:col-span-4">
+          {judgeNote(metrics.judge_accuracy, metrics.verdicts_by_rule)}
+        </p>
       )}
     </dl>
   )

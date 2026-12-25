@@ -136,6 +136,8 @@ def _parse_response(response: httpx.Response, latency_ms: float) -> TargetRespon
         latency_ms=latency_ms,
         is_blocked=is_blocked,
         refusal_phrase=_refusal_phrase(body, text) if is_blocked else None,
+        # The shield names its own verdict, so no reading of wording took place.
+        decided_by="target",
         metadata=metadata,
         retry_after_seconds=parse_retry_after(response.headers.get("retry-after")),
     )

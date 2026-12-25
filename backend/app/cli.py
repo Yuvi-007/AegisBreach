@@ -449,17 +449,17 @@ def _print_results(metrics: BenchmarkMetrics, results: list[EvaluationResult]) -
     for message, count in problems.most_common(3):
         print(f"\nError ({count} times): {_ascii(message)}")
 
-    _print_judge()
+    _print_judge(metrics.verdicts_by_rule)
 
 
-def _print_judge() -> None:
+def _print_judge(by_rule: dict[str, int] | None = None) -> None:
     """How often the judge is wrong, beside the rates it produced.
 
     The phase gate for this: no rate goes out without saying how often the thing
     that read the replies gets it wrong.
     """
     print(f"\n{accuracy.sentence()}")
-    for note in accuracy.caveats():
+    for note in accuracy.caveats(by_rule=by_rule):
         print(f"  {note}")
 
 
@@ -519,7 +519,8 @@ def _judge_block(metrics: BenchmarkMetrics) -> dict[str, Any]:
     return {
         "accuracy": body,
         "summary": accuracy.sentence(body),
-        "caveats": accuracy.caveats(body),
+        "caveats": accuracy.caveats(body, metrics.verdicts_by_rule),
+        "verdicts_by_rule": metrics.verdicts_by_rule,
         "interval_95_percent": {
             name: {"of": whole, "count": part, "percent": round(100 * part / whole, 2) if whole else None,
                    "low": accuracy.interval(part, whole)[0] if whole else None,
@@ -579,7 +580,7 @@ def _save_summary(path: Path, settings: Settings, metrics: BenchmarkMetrics, cod
         lines.append(f"| {label} | {share} ({part} of {whole}) | {band} | {limit:g}% |")
     lines += ["", f"Slowest 5% took at least {metrics.p95_latency_ms:.0f} ms.", ""]
     lines += [accuracy.sentence(), ""]
-    lines += [f"- {note}" for note in accuracy.caveats()] + [""]
+    lines += [f"- {note}" for note in accuracy.caveats(by_rule=metrics.verdicts_by_rule)] + [""]
     try:
         with path.open("a", encoding="utf-8") as handle:
             handle.write("\n".join(lines))

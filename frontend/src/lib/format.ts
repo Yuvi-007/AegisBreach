@@ -56,18 +56,51 @@ export function band(
   return `95% CI ${pair[0].toFixed(1)}-${pair[1].toFixed(1)}%`
 }
 
-/** One line naming how often the judge is wrong, for the foot of a screen of rates. */
-export function judgeNote(judge: JudgeAccuracy | undefined): string | null {
+/** The rules that reach a verdict without the built-in refusal rules running. */
+const NOT_THE_JUDGE = ['status', 'field', 'target', 'phrase']
+
+/**
+ * One line naming how often the judge is wrong, for the foot of a screen of rates.
+ *
+ * It says how much of the run the error actually covers. A guard that answers
+ * 403 is judged by its own status, and calling that "the judge's reading of a
+ * reply" is false — it overstates the uncertainty of a verdict the target made
+ * itself. Mirrors `caveats` in backend/app/engine/judge/accuracy.py.
+ */
+export function judgeNote(
+  judge: JudgeAccuracy | undefined,
+  byRule?: Record<string, number>,
+): string | null {
   const english = judge?.sets?.english
   if (!english) return null
   const stale = judge.stale
     ? ' The refusal rules have changed since this was measured, so treat it as the last known figure.'
     : ''
-  return (
-    `Every rate here is the judge's reading of a reply. It agrees with people ` +
-    `${english.agreement_percent}% of the time and finds ${english.refusals_found_percent}% of ` +
-    `refusals, on ${english.replies.toLocaleString()} held-back English replies.${stale}`
-  )
+  const figures =
+    `It agrees with people ${english.agreement_percent}% of the time and finds ` +
+    `${english.refusals_found_percent}% of refusals, on ` +
+    `${english.replies.toLocaleString()} held-back English replies.${stale}`
+
+  const total = byRule ? Object.values(byRule).reduce((a, b) => a + b, 0) : 0
+  if (!total) return `Every rate here is the judge's reading of a reply. ${figures}`
+
+  const judged = total - Object.entries(byRule!)
+    .filter(([rule]) => NOT_THE_JUDGE.includes(rule))
+    .reduce((a, [, n]) => a + n, 0)
+  if (judged === 0) {
+    return (
+      'The judge read none of these replies: every verdict came from the target\'s own answer ' +
+      `or the blocked rules, so these rates are not its reading. ${figures}`
+    )
+  }
+  if (judged < total) {
+    return (
+      `The judge decided ${judged.toLocaleString()} of these ${total.toLocaleString()} verdicts ` +
+      `and its error applies to those; the rest came from the target's own answer or the ` +
+      `blocked rules. ${figures}`
+    )
+  }
+  return `Every rate here is the judge's reading of a reply. ${figures}`
 }
 
 export function ms(value: number): string {
