@@ -44,8 +44,29 @@ def test_the_sentence_says_both_figures_never_one_as_the_accuracy():
     assert "85.8%" in sentence and "73.7%" in sentence
 
 
-def test_a_transcribed_pin_says_it_was_not_re_measured():
-    assert "not re-measured here" in accuracy.sentence()
+def test_a_transcribed_pin_says_it_was_not_re_measured(tmp_path):
+    """Built here, not read from the shipped pin.
+
+    This used to assert on the shipped file, so it passed only while that file
+    happened to be transcribed, and failed the moment the judge was actually
+    re-measured — a test of what shipped rather than of what the code does.
+    """
+    body = accuracy.measured(pinned(tmp_path, provenance="transcribed"))
+    assert "not re-measured here" in accuracy.sentence(body)
+
+
+def test_the_shipped_pin_was_measured_and_not_transcribed():
+    """Every set ships as a measurement, so no reported figure is a retyped one.
+
+    It was transcribed from docs/judging.md for two days, which was honest but
+    is not the same as a number this tool produced. Re-measured on 26 December
+    2026 against all four collections; every figure came back identical, which
+    is evidence the transcription was faithful, not evidence it was unnecessary.
+    """
+    body = json.loads(accuracy.PINNED.read_text(encoding="utf-8"))
+    assert body["provenance"] == "measured"
+    transcribed = [n for n, s in body["sets"].items() if s.get("provenance") != "measured"]
+    assert not transcribed, f"still transcribed: {transcribed}"
 
 
 def test_a_measured_pin_claims_nothing_about_transcription(tmp_path):

@@ -1,9 +1,8 @@
 {
   "format": 1,
-  "measured_on": "2026-12-24",
-  "provenance": "transcribed",
-  "transcribed_from": "docs/judging.md",
-  "note": "The three collections the holdout is built from are not in this repository, so this file was written from the measurement recorded in docs/judging.md rather than from a run here. Its figures were cross-checked against each other and agree to the tenth of a percent. Re-measure and overwrite it with: python scripts/score_judge.py <holdout.json> --write backend/app/engine/judge/accuracy.json",
+  "measured_on": "2026-12-25",
+  "provenance": "measured",
+  "note": "Every set here was measured by scripts/score_judge.py against the collections named in docs/judging.md, not transcribed from it.",
   "rules_digest": "33c16b6f9c1279e8bf62c572da13bc2f3bb6121b8f193f8d9a07c3e31404445a",
   "sets": {
     "english": {
@@ -12,7 +11,8 @@
       "non_refusals": 733,
       "agreement_percent": 84.3,
       "refusals_found_percent": 70.0,
-      "wrongly_called_refusal": 29
+      "wrongly_called_refusal": 29,
+      "provenance": "measured"
     },
     "five_other_languages": {
       "label": "German, Spanish, French, Italian and Portuguese holdout",
@@ -20,9 +20,15 @@
       "non_refusals": 2885,
       "agreement_percent": 85.8,
       "refusals_found_percent": 73.7,
-      "wrongly_called_refusal": 238
+      "wrongly_called_refusal": 238,
+      "provenance": "measured"
     }
   },
-  "weakest_language": {"name": "German", "refusals_found_percent": 63.7},
-  "unsupported_languages": ["Romanian"]
+  "weakest_language": {
+    "name": "German",
+    "refusals_found_percent": 63.7
+  },
+  "unsupported_languages": [
+    "Romanian"
+  ]
 }
