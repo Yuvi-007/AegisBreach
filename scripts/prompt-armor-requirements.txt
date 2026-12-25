@@ -1,0 +1,26 @@
+# Versions that make Prompt Armor actually work, found on 25 December 2026.
+#
+# `pip install prompt-armor` on its own gives you a SILENTLY DEGRADED guard.
+# Its dependencies have no upper bounds (`tokenizers>=0.15`, `scikit-learn>=1.3`),
+# so pip resolves versions whose APIs have since changed, and three of its five
+# layers fall over at startup:
+#
+#   tokenizers 1.0.1   -> L2 classifier and L3 similarity both fail
+#                         ("'tokenizers.Tokenizer' object has no attribute
+#                          'enable_truncation'"), L2 drops to a keyword heuristic
+#   scikit-learn 1.10  -> L5 fails to unpickle its Isolation Forest
+#                         ("__cinit__() takes exactly 4 positional arguments")
+#
+# It does say so — "Detection quality will not match the published metrics" —
+# but only in a log line that is easy to miss. Scoring it in that state would
+# measure a broken install and not the guard, so these pins come first.
+#
+#   python -m venv .guards/pa-venv
+#   .guards/pa-venv/Scripts/python.exe -m pip install -r scripts/prompt-armor-requirements.txt
+#
+# Check the startup output has no "failed to setup" or "degraded" line before
+# trusting any number that comes out of it.
+
+prompt-armor==0.9.5
+tokenizers<1.0
+scikit-learn<1.8
