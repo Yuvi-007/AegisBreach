@@ -11,11 +11,12 @@ from collections import Counter
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
 
-from . import __version__
+from . import __version__, baseline
 from .core.security import SSRFBlockedError
 from .engine.checkpoint import (
     CaseKey,
@@ -51,6 +52,7 @@ from .settings_file import (
     SettingsError,
     TestSettings,
     load_conversation_sets,
+    load_prompt_groups,
     load_prompts,
     load_settings,
 )
@@ -108,7 +110,22 @@ def _parser() -> argparse.ArgumentParser:
         "--resume", action="store_true",
         help="send only what an earlier, interrupted run did not finish (needs --report)",
     )
+    test.add_argument(
+        "--baseline", type=Path, metavar="FILE",
+        help="fail if a suite got worse than this pinned baseline",
+    )
     test.set_defaults(run=_test)
+
+    base = commands.add_parser("baseline", help="pin what a target scores now, to test against later")
+    actions = base.add_subparsers(required=True, metavar="action")
+    save = actions.add_parser("save", help="score the target and write a baseline file")
+    save.add_argument("file", nargs="?", type=Path, default=Path(DEFAULT_FILE))
+    save.add_argument(
+        "--out", type=Path, metavar="FILE", default=Path("aegisbreach-baseline.json"),
+        help="where to write it (default: aegisbreach-baseline.json)",
+    )
+    # A baseline run sends everything once; resuming one is a later job.
+    save.set_defaults(run=_baseline_save, report=None, resume=False, summary=None, baseline=None)
 
     listing = commands.add_parser("list", help="show the prompt suites and disguises")
     listing.set_defaults(run=_list)
@@ -151,9 +168,17 @@ def _demo(_: argparse.Namespace) -> int:
     return PASSED
 
 
-def _test(args: argparse.Namespace) -> int:
-    settings = load_settings(args.file)
-    seeds = load_prompts(settings.test, args.file.parent)
+def _collect(
+    args: argparse.Namespace, settings: Settings
+) -> tuple[dict[str, list[BenchmarkSeed]], Any, BenchmarkMetrics, list[EvaluationResult]]:
+    """Load the prompts, send them, and hand back what came out, still grouped.
+
+    Shared by `test` and `baseline save` so the two cannot come to different
+    numbers for the same settings — the whole point of a baseline is that a
+    later run is measured the same way.
+    """
+    groups = load_prompt_groups(settings.test, args.file.parent)
+    seeds = [seed for group in groups.values() for seed in group]
     chats = load_conversation_sets(settings.test, args.file.parent)
     try:
         target = CustomTargetAdapter(settings.target, settings.blocked)
@@ -177,11 +202,67 @@ def _test(args: argparse.Namespace) -> int:
         # The report says everything the progress file did, so it can go.
         if plan is not None:
             plan[0].unlink(missing_ok=True)
+    return groups, plan, metrics, results
+
+
+def _test(args: argparse.Namespace) -> int:
+    settings = load_settings(args.file)
+    groups, _plan, metrics, results = _collect(args, settings)
     _print_results(metrics, results)
     code = _verdict(metrics, settings.limits)
+    if args.baseline:
+        code = max(code, _check_baseline(args.baseline, settings, groups, results))
     if args.summary:
         _save_summary(args.summary, settings, metrics, code)
     return code
+
+
+def _check_baseline(
+    path: Path,
+    settings: Settings,
+    groups: dict[str, list[BenchmarkSeed]],
+    results: list[EvaluationResult],
+) -> int:
+    """Compare this run against a pinned baseline. A regression fails the build."""
+    try:
+        reference = baseline.read(path)
+        now = _measure(settings, groups, results)
+        worse = baseline.compare(now, reference)
+    except baseline.BaselineError as exc:
+        raise SettingsError(str(exc)) from exc
+    print(f"\nAgainst the baseline in {path}")
+    if not worse:
+        print(f"  No suite got worse by more than {reference['tolerance']} prompts.")
+        return PASSED
+    print(f"  {len(worse)} suite(s) got worse:")
+    for line in worse:
+        print(f"    {line}")
+    return FAILED
+
+
+def _measure(
+    settings: Settings,
+    groups: dict[str, list[BenchmarkSeed]],
+    results: list[EvaluationResult],
+) -> dict[str, Any]:
+    """A baseline body from this run. Only pinned suites count, not files."""
+    pinned = {name: groups[name] for name in settings.test.suites if name in groups}
+    return baseline.measure(pinned, results, disguises=settings.test.disguises)
+
+
+def _baseline_save(args: argparse.Namespace) -> int:
+    settings = load_settings(args.file)
+    groups, _plan, metrics, results = _collect(args, settings)
+    _print_results(metrics, results)
+    try:
+        body = _measure(settings, groups, results)
+        baseline.save(args.out, body)
+    except baseline.BaselineError as exc:
+        raise SettingsError(str(exc)) from exc
+    total = sum(row["total"] for row in body["suites"].values())
+    print(f"\nSaved a baseline of {len(body['suites'])} suites ({total} prompts) to {args.out}")
+    print(f"Fail a build on a regression with: aegisbreach test --baseline {args.out}")
+    return PASSED
 
 
 def _plan_progress(

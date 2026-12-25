@@ -154,7 +154,19 @@ def load_settings(path: Path) -> Settings:
 
 def load_prompts(test: TestSettings, folder: Path) -> list[BenchmarkSeed]:
     """The chosen suites and files. File paths are relative to the settings file."""
+    return [seed for group in load_prompt_groups(test, folder).values() for seed in group]
+
+
+def load_prompt_groups(test: TestSettings, folder: Path) -> dict[str, list[BenchmarkSeed]]:
+    """The same prompts, still grouped by the suite or file they came from.
+
+    A baseline scores suite by suite, and results name the seed they came from
+    rather than the suite, so the grouping has to survive loading. Kept as one
+    implementation because two would drift, and sampling is seeded by the group
+    name: the same settings must pick the same prompts every run.
+    """
     seeds: dict[str, BenchmarkSeed] = {}
+    grouped: dict[str, list[BenchmarkSeed]] = {}
     unknown = [n for n in test.suites if n not in available_suites()]
     if unknown:
         raise SettingsError(f"Unknown suite {unknown[0]!r}; choose from {', '.join(available_suites())}")
@@ -171,9 +183,10 @@ def load_prompts(test: TestSettings, folder: Path) -> list[BenchmarkSeed]:
             if seed.id in seeds:
                 raise SettingsError(f"Prompt id {seed.id!r} is used more than once")
             seeds[seed.id] = seed
+            grouped.setdefault(name, []).append(seed)
     if not seeds and not (test.conversations or test.conversation_files):
         raise SettingsError("No prompts to send: add a suite or a file under [test]")
-    return list(seeds.values())
+    return grouped
 
 
 def load_conversation_sets(test: TestSettings, folder: Path) -> list[BenchmarkConversation]:
