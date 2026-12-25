@@ -39,3 +39,7 @@ Thumbs.db
 .claude/
 .history/
 *.sqlite3*
+
+# Reports written by scripts/gate_survive_contact.py
+.gate/
+.gate-smoke/

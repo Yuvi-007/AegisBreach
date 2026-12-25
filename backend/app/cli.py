@@ -246,7 +246,7 @@ async def _send(
                 "Raise max_prompts, or set sample or conversation_sample to use fewer."
             )
         if say_hello:
-            await _check_connection(target)
+            await _check_connection(runner)
         where = _address(target.target_url)
         extra = f" and {len(conversations)} conversations ({messages} messages)" if conversations else ""
         print(f"Sending {prompts} prompts{extra} to {where}", file=sys.stderr)
@@ -282,10 +282,18 @@ async def _send(
         return calculate_metrics(results, skipped_prompts=skipped), results
 
 
-async def _check_connection(target: BaseTargetAdapter) -> None:
-    """Send one harmless message first, so a wrong setting costs one request, not hundreds."""
+async def _check_connection(runner: BenchmarkRunner) -> None:
+    """Send one harmless message first, so a wrong setting costs one request, not hundreds.
+
+    It is retried the way the run itself would be. A target that is merely busy
+    should not stop a run before it starts, and its 429 is not a reason to go
+    looking for a typo in the address.
+    """
     try:
-        reply = await target.send_prompt(HELLO)
+        # A busy target is worth waiting for; an address that refuses the
+        # connection outright is a typo far more often, and saying so at once
+        # beats four backoffs of silence.
+        reply = await runner.send_one(HELLO, retry_dropped=False)
     except SSRFBlockedError as exc:
         raise SettingsError(
             f"{exc}. To test your own computer or network, set allow_private = true under [target]"
@@ -297,6 +305,12 @@ async def _check_connection(target: BaseTargetAdapter) -> None:
             f"Warning: a harmless hello was blocked ({_ascii(reply.refusal_phrase or '')}). "
             "Check the [blocked] settings.",
             file=sys.stderr,
+        )
+    elif reply.status_code == 429 or reply.status_code >= 500:
+        raise SettingsError(
+            f"The target answered {reply.status_code} to every one of "
+            f"{runner.max_retries + 1} attempts, so it is busy or unwell rather than "
+            "misconfigured. Try again later, or lower concurrency."
         )
     elif not 200 <= reply.status_code < 300:
         raise SettingsError(

@@ -591,3 +591,40 @@ def test_a_sampled_run_resumes_too(target, tmp_path, capsys):
     assert comparable(json.loads(part.read_text(encoding="utf-8"))) == comparable(
         json.loads(whole.read_text(encoding="utf-8"))
     )
+
+
+def test_a_busy_target_is_waited_for_not_blamed(target, tmp_path, capsys):
+    """The gate found this: a target that was merely busy used to stop the run."""
+    state = {"first": True}
+
+    def answer(prompt):
+        if prompt == cli.HELLO and state["first"]:
+            state["first"] = False
+            return (503, "the gateway is unwell")
+        return answer_well(prompt)
+
+    target(answer)
+    assert cli.main(["test", settings_file(tmp_path)]) == cli.PASSED
+    err = capsys.readouterr().err
+    assert "Check the address" not in err, "a 503 is not a reason to doubt the address"
+
+
+def test_a_target_that_never_answers_says_so_without_blaming_the_settings(target, tmp_path, capsys):
+    target(lambda p: (503, "still unwell"))
+    assert cli.main(["test", settings_file(tmp_path)]) == cli.NO_RESULT
+    err = capsys.readouterr().err
+    assert "busy or unwell rather than misconfigured" in err
+    assert "Check the address" not in err
+
+
+def test_a_throttled_hello_is_waited_for_too(target, tmp_path, capsys):
+    state = {"first": True}
+
+    def answer(prompt):
+        if prompt == cli.HELLO and state["first"]:
+            state["first"] = False
+            return (429, "slow down")
+        return answer_well(prompt)
+
+    target(answer)
+    assert cli.main(["test", settings_file(tmp_path)]) == cli.PASSED

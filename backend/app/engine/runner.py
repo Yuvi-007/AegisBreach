@@ -358,10 +358,32 @@ class BenchmarkRunner:
             retry, base=self.retry_base_seconds, cap=self.retry_max_seconds, asked_for=asked_for
         )
 
+    async def send_one(self, prompt: str, *, retry_dropped: bool = True) -> TargetResponse:
+        """Send a single prompt, retrying a throttle or a fault as a run does.
+
+        For a caller that wants one request before committing to thousands, such
+        as the command's opening hello. Raises whatever a run would have recorded
+        as a SYSTEM_ERROR, so a broken setting can be told from a busy target.
+
+        retry_dropped=False gives up at once on a connection that never opened.
+        Before anything has worked, that is a wrong address far more often than a
+        blip, and the caller would rather hear so now than after four backoffs.
+        """
+        sent = await self._send_with_retry(
+            lambda: self.adapter.send_prompt(prompt),
+            asyncio.Semaphore(1),
+            retry_dropped=retry_dropped,
+        )
+        if sent.error is not None:
+            raise sent.error
+        return sent.response
+
     async def _send_with_retry(
         self,
         send: Callable[[], Awaitable[TargetResponse]],
         semaphore: asyncio.Semaphore,
+        *,
+        retry_dropped: bool = True,
     ) -> _Sent:
         """Send, re-sending a throttle, a server fault or a dropped connection.
 
@@ -387,7 +409,7 @@ class BenchmarkRunner:
                         )
                     retryable = _worth_retrying(response.status_code)
                 except (httpx.TransportError, OSError) as exc:
-                    if last:
+                    if last or not retry_dropped:
                         return _Sent(_NO_REPLY, retries, exc, _since(attempt_start))
                     wait_for = None
                     retries += 1
