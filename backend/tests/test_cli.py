@@ -561,3 +561,33 @@ def test_starting_again_over_an_unfinished_run_says_so(target, tmp_path, capsys)
     err = capsys.readouterr().err
     assert "holds an unfinished run" in err
     assert len(calls) - before == 33, "everything is sent again, hello included"
+
+
+def test_a_sampled_run_resumes_too(target, tmp_path, capsys):
+    """Sampling is seeded by the suite name, so the plan is the same next time."""
+    settings = settings_file(tmp_path, extra="\n[test]\nsample = 6\n")
+    whole = tmp_path / "whole.json"
+    part = tmp_path / "part.json"
+
+    # How big a sampled run is, rather than assuming it: sample counts per suite.
+    calls = target(answer_well)
+    assert cli.main(["test", settings, "--report", str(whole)]) == cli.PASSED
+    total = json.loads(whole.read_text(encoding="utf-8"))["metrics"]["total_prompts"]
+    assert total > 6, "more than one suite is sampled"
+    capsys.readouterr()
+
+    target(killed_after(4))
+    assert cli.main(["test", settings, "--report", str(part)]) == cli.NO_RESULT
+    done = len(cli.progress_path(part).read_text(encoding="utf-8").splitlines()) - 1
+    assert 0 < done < total
+    capsys.readouterr()
+
+    before = len(calls)
+    target(answer_well)
+    assert cli.main(["test", settings, "--report", str(part), "--resume"]) == cli.PASSED
+    err = capsys.readouterr().err
+    assert "belongs to a different run" not in err, "the same sample was picked again"
+    assert len(calls) - before == total - done + 1, "the hello and what was missing"
+    assert comparable(json.loads(part.read_text(encoding="utf-8"))) == comparable(
+        json.loads(whole.read_text(encoding="utf-8"))
+    )
