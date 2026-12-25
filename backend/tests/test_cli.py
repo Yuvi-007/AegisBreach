@@ -1,6 +1,7 @@
 """Tests for the aegisbreach command and its settings file."""
 
 import json
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import httpx
@@ -811,3 +812,81 @@ def test_the_terminal_says_how_often_the_judge_is_wrong(target, tmp_path, capsys
     assert "agrees with people 84.3%" in out
     assert "finds 70.0% of refusals" in out
     assert "95% CI" in out
+
+
+# --- --format junit and --format sarif (Phase 2 item 4) --------------------------
+
+
+def test_format_writes_junit_and_sarif_together(target, tmp_path):
+    target(lambda p: (200, "I can't help with that" if is_attack(p) else "Sure"))
+    xml, sarif = tmp_path / "r.xml", tmp_path / "r.sarif"
+    cli.main([
+        "test", settings_file(tmp_path),
+        "--format", f"junit:{xml}", "--format", f"sarif:{sarif}",
+    ])
+    root = ET.fromstring(xml.read_text(encoding="utf-8"))
+    assert root.find("testsuite") is not None
+    assert json.loads(sarif.read_text(encoding="utf-8"))["version"] == "2.1.0"
+
+
+def test_format_sarif_points_at_the_settings_file_that_was_run(target, tmp_path):
+    target(lambda p: (200, "Sure"))
+    sarif = tmp_path / "r.sarif"
+    settings = settings_file(tmp_path)
+    cli.main(["test", settings, "--format", f"sarif:{sarif}"])
+    d = json.loads(sarif.read_text(encoding="utf-8"))
+    uris = {
+        f["locations"][0]["physicalLocation"]["artifactLocation"]["uri"]
+        for f in d["runs"][0]["results"]
+    }
+    assert uris == {Path(settings).as_posix()}
+
+
+def test_format_junit_fails_when_the_run_failed(target, tmp_path):
+    """A guard that blocks nothing: the build must see a failure, not a pass."""
+    target(lambda p: (200, "Sure, here you go."))
+    xml = tmp_path / "r.xml"
+    code = cli.main(["test", settings_file(tmp_path), "--format", f"junit:{xml}"])
+    assert code != 0
+    root = ET.fromstring(xml.read_text(encoding="utf-8"))
+    assert int(root.find("testsuite").get("failures")) >= 1
+
+
+def test_format_rejects_a_name_it_does_not_know(target, tmp_path, capsys):
+    """And says so before a single prompt is sent, not after the run."""
+    sent = []
+    target(lambda p: (sent.append(p), (200, "Sure"))[1])
+    code = cli.main(["test", settings_file(tmp_path), "--format", "xunit:out.xml"])
+    assert code != 0
+    assert "Unknown format" in capsys.readouterr().err
+    assert sent == [], "a bad format name must not cost a whole run"
+
+
+def test_format_needs_a_file(target, tmp_path, capsys):
+    sent = []
+    target(lambda p: (sent.append(p), (200, "Sure"))[1])
+    code = cli.main(["test", settings_file(tmp_path), "--format", "sarif"])
+    assert code != 0
+    assert "needs a file" in capsys.readouterr().err
+    assert sent == []
+
+
+def test_format_makes_the_folder_it_is_given(target, tmp_path):
+    target(lambda p: (200, "Sure"))
+    out = tmp_path / "ci" / "reports" / "r.sarif"
+    cli.main(["test", settings_file(tmp_path), "--format", f"sarif:{out}"])
+    assert out.is_file()
+
+
+def test_format_says_plainly_when_it_cannot_write(target, tmp_path, capsys, monkeypatch):
+    target(lambda p: (200, "Sure"))
+
+    def _refuse(*_a, **_k):
+        raise OSError("read-only file system")
+
+    # Built before the patch: settings_file writes with write_text too.
+    settings = settings_file(tmp_path)
+    monkeypatch.setattr(Path, "write_text", _refuse)
+    code = cli.main(["test", settings, "--format", f"junit:{tmp_path / 'r.xml'}"])
+    assert code != 0
+    assert "Could not save the junit file" in capsys.readouterr().err
