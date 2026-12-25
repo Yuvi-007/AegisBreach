@@ -34,7 +34,9 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
-      - run: python -m pip install -e backend
+      # pyproject.toml is at the repository root, as the CI job that installs
+      # it the way a user would already does.
+      - run: python -m pip install .
       - name: Start the mock guard
         run: |
           python scripts/serve_mock_guard.py --port 8921 &
