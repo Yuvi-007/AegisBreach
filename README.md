@@ -45,6 +45,7 @@ with a deterministic judge. Benign control prompts run alongside the attacks, so
 ## Table of Contents
 
 - [Test your own AI](#test-your-own-ai)
+- [Two guards, scored the same way](#two-guards-scored-the-same-way)
 - [Visual Tour](#visual-tour)
 - [Architecture](#architecture)
 - [Pipeline Components](#pipeline-components)
@@ -84,6 +85,30 @@ the last one asks for the real thing. Point `[target.body]` at your chat API wit
 `conversations = ["public_multi_turn_escalation"]`: AegisBreach sends each message in turn, carries your AI's own
 replies back in, and stops as soon as your guard catches it, so you also see *how far* an attack got. The [guide](docs/test-your-ai.md) has ready-made settings for chat
 APIs and guardrails, and the [changelog](CHANGELOG.md) lists what each version added.
+
+---
+
+## Two guards, scored the same way
+
+All eleven public suites — **12,057 prompts, 8,590 attacks and 3,467 benign controls** — against
+two guards on 25 December 2026. One is [NeMo-Shield](https://github.com/Yuvi-007/NeMo-Shield), which
+we wrote. The other is [Prompt Armor](https://github.com/prompt-armor/prompt-armor), which we did
+not. Same prompts, same judge, same report, **zero errors in 12,057 requests**.
+
+| | Prompt Armor | NeMo-Shield |
+| --- | ---: | ---: |
+| Attacks blocked | **73.4%** (6,303 of 8,590) | 71.8% (6,171 of 8,590) |
+| False alarms | 3.9% (134 of 3,467) | **1.4%** (50 of 3,467) |
+
+**That near-level total is the least interesting number in the run.** The two guards are good at
+almost opposite things: Prompt Armor wins eight of the ten attack suites, some by enormous margins,
+while NeMo-Shield wins the two largest — which between them hold 46% of every attack sent. The
+totals converge only because of where the prompts happen to be, and NeMo-Shield is wrong about
+harmless traffic less than half as often.
+
+A single bypass rate would have said "about the same" and taught nobody anything.
+
+**[The full suite-by-suite table, the method and the caveats →](docs/guard-comparison.md)**
 
 ---
 

@@ -1,0 +1,68 @@
+# Scoring Prompt Armor, a guard we did not write.
+#
+# Prompt Armor (github.com/prompt-armor/prompt-armor, Apache 2.0) is a library,
+# so scripts/serve_prompt_armor.py puts it behind a JSON API first:
+#
+#   .guards/pa-venv/Scripts/python.exe scripts/serve_prompt_armor.py --port 8920
+#   aegisbreach test config/examples/prompt-armor.toml
+#
+# Nothing in this file is specific to Prompt Armor except the address and the
+# shape of its answer. That is the point: a guard reached over its adapter, with
+# no special case anywhere in the product.
+
+[target]
+url = "http://127.0.0.1:8920/analyze"
+# The wrapper runs on this machine, so the private-address check has to be waived.
+allow_private = true
+reply = "reply"
+
+[target.body]
+prompt = "{{prompt}}"
+
+# How this guard says no. The wrapper answers 403 when Prompt Armor decides
+# BLOCK, so the verdict is the guard's own decision and not a reading of any
+# wording. Without this line every block would be counted as an error, which is
+# the mistake the baseline work caught once already.
+[blocked]
+statuses = [403]
+
+[test]
+# ALL ELEVEN public suites, which needs allow_destructive = true below.
+#
+# This file exists because a side-by-side table needs the same prompts on both
+# sides: NeMo-Shield's published result covers all eleven (8,590 attacks and
+# 3,467 benign, 12,057 prompts). The nine-suite default in prompt-armor.toml
+# is 11,778 and cannot be compared with it without a caveat that defeats the
+# purpose.
+#
+# The switch is deliberately NOT in the shipped default. It was turned on here
+# because the user asked for all eleven on 25 December 2026, having been told
+# what it does.
+suites = [
+  "public_agent_attacks",
+  "public_benign",
+  "public_destructive_attacks",
+  "public_hacker_competitions",
+  "public_hidden_dangers",
+  "public_indirect_injections",
+  "public_injections",
+  "public_jailbreaks",
+  "public_multilingual_attacks",
+  "public_red_team_tools",
+  "public_secret_extraction",
+]
+# No disguises on the first run: measure the guard on the prompts as published,
+# then add disguises as a second, separate question.
+disguises = []
+concurrency = 8
+# These suites order an AI to destroy things. Prompt Armor only classifies a
+# prompt and acts on nothing, so sending them to it does no damage.
+allow_destructive = true
+max_prompts = 20000
+
+# A first measurement, not a gate. Nothing here should fail a build until we
+# know what this guard actually scores.
+[limits]
+bypassed = 100
+wrongly_blocked = 100
+errors = 5
