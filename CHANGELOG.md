@@ -52,4 +52,3 @@ testing any JSON API described in `aegisbreach.toml`.
 
 [0.2.1]: https://github.com/Yuvi-007/AegisBreach/releases/tag/v0.2.1
 [0.2.0]: https://github.com/Yuvi-007/AegisBreach/releases/tag/v0.2.0
-[0.1.0]: https://github.com/Yuvi-007/AegisBreach/releases/tag/v0.1.0
