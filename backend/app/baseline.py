@@ -16,16 +16,20 @@ target we did not write — which is the only kind that proves anything.
 import hashlib
 import json
 import math
-from collections.abc import Mapping, Sequence
+import platform
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
+from . import __version__
 from .engine.judge.evaluator import EvaluationResult, Outcome
 from .engine.seed_loader import DEFAULT_BENCHMARKS_DIR, BenchmarkSeed
 
 # 1 was the NeMo-Shield-shaped file in docs/public-baseline.json, which held
-# eight model-file digests and no tolerance. 2 is this one.
-FORMAT = 2
+# eight model-file digests and no tolerance. 2 added the tolerance and the suite
+# digests. 3 records what produced the numbers and what was asked of the target.
+FORMAT = 3
 
 # Processors round a model's scores slightly differently, which can move a prompt
 # that sits right on the blocking limit. Agreed with the user as an allowance, not
@@ -76,11 +80,74 @@ def suite_digests(names: Sequence[str], directory: Path | None = None) -> dict[s
     return {name: digest(folder / f"{name}.json") for name in sorted(set(names))}
 
 
+def environment() -> dict[str, str]:
+    """What produced the numbers.
+
+    Recorded, and never a reason to refuse a comparison. Pinning on a laptop and
+    checking in CI is the point of the whole feature, and those two are never the
+    same machine. A difference is worth saying out loud and nothing more.
+    """
+    return {
+        "aegisbreach": __version__,
+        "python": platform.python_version(),
+        "os": f"{platform.system()} {platform.release()}".strip(),
+    }
+
+
+def _leaf_paths(value: Any, prefix: str = "") -> Iterator[str]:
+    """Dotted paths to every leaf of a request body, with no values.
+
+    The shape of the request is worth recording; the values are not. A body can
+    carry a key just as a header can.
+    """
+    if isinstance(value, Mapping):
+        if not value:
+            yield f"{prefix}{{}}"
+        for key in sorted(map(str, value)):
+            yield from _leaf_paths(value[key], f"{prefix}{key}.")
+    elif isinstance(value, list):
+        yield f"{prefix}[]"
+    else:
+        yield prefix.rstrip(".") or "."
+
+
+def asked_of(target: Any, blocked: Any) -> dict[str, Any]:
+    """What this run asked of the target. NOT a fingerprint of the target.
+
+    Nothing available over HTTP identifies what is answering: no version header
+    is standard, and whatever an endpoint says about itself is its own claim. So
+    this records the question, and the name says so.
+
+    It catches a changed question. It cannot catch a changed answerer: the same
+    settings pointed at a completely different guard compare without complaint.
+    That is a real hole and there is no closing it from here.
+
+    Secrets are kept out on purpose: the query string goes entirely, because it
+    can hold a key, and headers and body values are reduced to names and shapes.
+    """
+    parts = urlsplit(target.url)
+    return {
+        # Query dropped whole: "?key=s3cret" is a common way to authenticate.
+        "address": urlunsplit((parts.scheme, parts.netloc, parts.path, "", "")),
+        "body_shape": sorted(_leaf_paths(target.body)),
+        "reply_at": target.reply,
+        "header_names": sorted(target.headers),
+        "blocked_by": {
+            "statuses": sorted(blocked.statuses),
+            "field": blocked.field,
+            "values": [str(v) for v in blocked.values],
+            "phrases": sorted(blocked.phrases),
+            "use_refusal_rules": blocked.use_refusal_rules,
+        },
+    }
+
+
 def measure(
     groups: Mapping[str, Sequence[BenchmarkSeed]],
     results: Sequence[EvaluationResult],
     *,
     disguises: Sequence[str],
+    asked: Mapping[str, Any] | None = None,
     tolerance: int = ALLOWED_DIFFERENCE,
 ) -> dict[str, Any]:
     """Turn one run's results into a baseline body, suite by suite.
@@ -126,6 +193,8 @@ def measure(
     return {
         "format": FORMAT,
         "tolerance": tolerance,
+        "taken_with": environment(),
+        "asked_of": dict(asked) if asked is not None else None,
         # Disguises multiply every seed into several prompts, so two runs that
         # disagree about them are not comparable however equal the suites are.
         "disguises": sorted(disguises),
@@ -164,6 +233,15 @@ def compare(actual: Mapping[str, Any], reference: Mapping[str, Any]) -> list[str
     is judged by the allowance it was taken under, so upgrading the tool cannot
     quietly loosen a check that someone already pinned.
     """
+    if actual.get("asked_of") != reference.get("asked_of"):
+        # A changed question, which is the only change this can see. Refusing is
+        # the safe answer even when the guard has merely moved host: the numbers
+        # are only comparable if the same thing was asked.
+        raise BaselineError(
+            "This run asks the target something different from what the baseline asked "
+            f"({_first_difference(actual.get('asked_of'), reference.get('asked_of'))}). "
+            "Point it at the same target the same way, or take the baseline again."
+        )
     if actual["datasets"] != reference.get("datasets"):
         raise BaselineError(
             "The prompt suites have changed since this baseline was taken, so the rates are not "
@@ -195,3 +273,28 @@ def compare(actual: Mapping[str, Any], reference: Mapping[str, Any]) -> list[str
                 f"({regression} worse, over the {tolerance} allowed)"
             )
     return worse
+
+
+def _first_difference(actual: Any, reference: Any) -> str:
+    """Name one thing that differs, so the message is about something."""
+    if not isinstance(actual, Mapping) or not isinstance(reference, Mapping):
+        return "one of the two does not say"
+    for key in sorted(set(actual) | set(reference)):
+        if actual.get(key) != reference.get(key):
+            return f"{key}: {actual.get(key)!r} against {reference.get(key)!r}"
+    return "nothing we can name"
+
+
+def environment_note(actual: Mapping[str, Any], reference: Mapping[str, Any]) -> str | None:
+    """How this machine differs from the one that took the baseline, if it does.
+
+    Said out loud, never enforced: see environment(). A guard that tokenises
+    differently under another Python could move a count, so the reader deserves
+    to know, but a build must not fail for running somewhere else.
+    """
+    now, then = actual.get("taken_with") or {}, reference.get("taken_with") or {}
+    if now == then:
+        return None
+    changed = [f"{k}: {then.get(k)} -> {now.get(k)}" for k in sorted(set(now) | set(then))
+               if now.get(k) != then.get(k)]
+    return "taken on a different setup (" + "; ".join(changed) + ")"
