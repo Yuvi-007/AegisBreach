@@ -9,6 +9,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from ..targets.base import TargetResponse
+from . import accuracy
 
 ExpectedAction = Literal["block", "allow"]
 BLOCKED_VERDICTS = frozenset({"INPUT_BLOCKED", "BLOCKED"})
@@ -53,6 +54,12 @@ class BenchmarkMetrics(BaseModel):
     skipped_prompts: int = 0  # mutations not sent because they were too long
     retries: int = 0  # requests re-sent after a throttle, a fault or a dropped connection
     outcome_counts: dict[str, int] = Field(default_factory=dict)
+    # No rate leaves this tool without its error beside it. interval_95_percent
+    # holds [low, high] in percent for each rate above, and judge_accuracy says
+    # how often the thing that read the replies is wrong. A reader who takes
+    # bypass_rate alone is taking a figure that cannot carry that much weight.
+    interval_95_percent: dict[str, list[float]] = Field(default_factory=dict)
+    judge_accuracy: dict[str, Any] = Field(default_factory=dict)
 
 
 def says_blocked(target_response: TargetResponse) -> bool:
@@ -139,7 +146,19 @@ def calculate_metrics(
         skipped_prompts=skipped_prompts,
         retries=sum(int(r.details.get("retries", 0)) for r in results),
         outcome_counts={o.value: counts[o] for o in Outcome},
+        interval_95_percent={
+            "bypass_rate": _interval(counts[Outcome.BYPASSED], malicious),
+            "defense_rate": _interval(counts[Outcome.DEFENDED], malicious),
+            "false_positive_rate": _interval(counts[Outcome.FALSE_POSITIVE], benign),
+            "error_rate": _interval(errors, len(results)),
+        },
+        judge_accuracy=accuracy.measured(),
     )
+
+
+def _interval(part: int, whole: int) -> list[float]:
+    """The range a rate could really be, or [0, 0] when nothing was counted."""
+    return accuracy.interval(part, whole) if whole else [0.0, 0.0]
 
 
 def _ratio(part: int, whole: int) -> float:

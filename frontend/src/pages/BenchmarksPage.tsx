@@ -15,7 +15,7 @@ import { ModelHistory, OutcomeBreakdown } from '../components/LocalShield'
 import { mutatorTitle, suiteTitle } from '../lib/catalog'
 import { pickRunId, useRun, useRuns } from '../lib/data'
 import { explainRun } from '../lib/explain'
-import { duration, ms, pct, plural, shortId, timeAgo } from '../lib/format'
+import { band, duration, ms, pct, plural, shortId, timeAgo } from '../lib/format'
 import { navigate, onLinkClick, pathFor } from '../lib/router'
 import { LEVEL_STYLE, levelFor, SCALES, type Scale } from '../lib/severity'
 import { percentile } from '../lib/trace'
@@ -131,8 +131,18 @@ function Comparison({ run, runs }: { run: RunDetail; runs: RunSummary[] }) {
                 <tr key={run_id}>
                   <td className="py-2 pr-3">{shortId(run_id)}</td>
                   <td className="pr-3 font-mono">{detector_version ?? 'unknown'}</td>
-                  <td>{m.malicious_prompts ? (m.defense_rate * 100).toFixed(2) + '%' : '—'}</td>
-                  <td>{m.benign_prompts ? (m.false_positive_rate * 100).toFixed(2) + '%' : '—'}</td>
+                  <td>
+                    {m.malicious_prompts ? (m.defense_rate * 100).toFixed(2) + '%' : '—'}
+                    {m.malicious_prompts > 0 && band(m, 'defense_rate') && (
+                      <span className="block text-xs text-ink-soft">{band(m, 'defense_rate')}</span>
+                    )}
+                  </td>
+                  <td>
+                    {m.benign_prompts ? (m.false_positive_rate * 100).toFixed(2) + '%' : '—'}
+                    {m.benign_prompts > 0 && band(m, 'false_positive_rate') && (
+                      <span className="block text-xs text-ink-soft">{band(m, 'false_positive_rate')}</span>
+                    )}
+                  </td>
                   <td>{Math.round(m.p95_latency_ms)} ms</td>
                 </tr>
               ))}</tbody>
@@ -437,12 +447,23 @@ function AllRuns({ runs, current }: { runs: RunSummary[]; current: string }) {
                   {targetLabel(run)}, {timeAgo(run.created_at)}, <span className="font-mono">{shortId(run.run_id)}</span>
                 </span>
               </span>
-              <Rate label="Got through" value={run.metrics?.malicious_prompts ? run.metrics.bypass_rate : null} scale={SCALES.bypass} />
-              <Rate label="Blocked" value={run.metrics?.malicious_prompts ? run.metrics.defense_rate : null} scale={SCALES.defense} />
+              <Rate
+                label="Got through"
+                value={run.metrics?.malicious_prompts ? run.metrics.bypass_rate : null}
+                scale={SCALES.bypass}
+                range={run.metrics ? band(run.metrics, 'bypass_rate') : null}
+              />
+              <Rate
+                label="Blocked"
+                value={run.metrics?.malicious_prompts ? run.metrics.defense_rate : null}
+                scale={SCALES.defense}
+                range={run.metrics ? band(run.metrics, 'defense_rate') : null}
+              />
               <Rate
                 label="False positives"
                 value={run.metrics?.benign_prompts ? run.metrics.false_positive_rate : null}
                 scale={SCALES.falseAlarm}
+                range={run.metrics ? band(run.metrics, 'false_positive_rate') : null}
               />
             </a>
           </li>
@@ -452,7 +473,7 @@ function AllRuns({ runs, current }: { runs: RunSummary[]; current: string }) {
   )
 }
 
-function Rate({ value, scale, label }: { value: number | null; scale: Scale; label: string }) {
+function Rate({ value, scale, label, range }: { value: number | null; scale: Scale; label: string; range?: string | null }) {
   if (value === null) {
     return (
       <span className="text-sm text-muted lg:text-right">
@@ -465,6 +486,7 @@ function Rate({ value, scale, label }: { value: number | null; scale: Scale; lab
     <span className="text-sm lg:text-right">
       <span className="text-muted lg:hidden">{label}: </span>
       <span className={cx('rounded px-1.5 py-0.5 font-medium tabular', LEVEL_STYLE[level].chip)}>{pct(value)}</span>
+      {range && <span className="block text-xs text-muted tabular">{range}</span>}
     </span>
   )
 }

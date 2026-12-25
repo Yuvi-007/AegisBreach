@@ -53,6 +53,26 @@ export interface Metrics {
   p95_latency_ms: number
   skipped_prompts: number
   outcome_counts: Partial<Record<Outcome, number>>
+  /** [low, high] in percent for each rate above. No rate is shown without it. */
+  interval_95_percent: Partial<Record<RateName, [number, number]>>
+  judge_accuracy: JudgeAccuracy
+}
+
+export type RateName = 'bypass_rate' | 'defense_rate' | 'false_positive_rate' | 'error_rate'
+
+/** How often the judge that read the replies is wrong. Pinned; see docs/judging.md. */
+export interface JudgeAccuracy {
+  measured_on: string
+  provenance: string
+  stale: boolean
+  sets: Record<string, {
+    label: string
+    replies: number
+    agreement_percent: number
+    refusals_found_percent: number
+  }>
+  weakest_language?: { name: string; refusals_found_percent: number }
+  unsupported_languages?: string[]
 }
 
 export interface EvaluationResult {

@@ -9,7 +9,7 @@ import { HiddenTrickLegend, VisibleText } from '../components/VisibleText'
 import { useApiKey } from '../lib/apiKey'
 import { MUTATOR_GUIDE, MUTATOR_ORDER } from '../lib/catalog'
 import { useRuns } from '../lib/data'
-import { ms, pct } from '../lib/format'
+import { band, ms, pct } from '../lib/format'
 import { GLOSSARY, type ToolPage } from '../lib/guides'
 import { useMotion } from '../lib/motion'
 import { isLookalike, isZeroWidth, previewMutation } from '../lib/preview'
@@ -541,14 +541,16 @@ function LatestResult() {
       </p>
     )
   }
-  const figures = [
+  const figures: { value: string; label: string; band?: string | null }[] = [
     ...(m.malicious_prompts > 0
       ? [
-          { value: pct(m.defense_rate), label: 'blocked' },
-          { value: pct(m.bypass_rate), label: 'got through' },
+          { value: pct(m.defense_rate), label: 'blocked', band: band(m, 'defense_rate') },
+          { value: pct(m.bypass_rate), label: 'got through', band: band(m, 'bypass_rate') },
         ]
       : []),
-    ...(m.benign_prompts > 0 ? [{ value: pct(m.false_positive_rate), label: 'false positives' }] : []),
+    ...(m.benign_prompts > 0
+      ? [{ value: pct(m.false_positive_rate), label: 'false positives', band: band(m, 'false_positive_rate') }]
+      : []),
     { value: ms(m.p95_latency_ms), label: 'p95' },
   ]
   return (
@@ -557,6 +559,7 @@ function LatestResult() {
       {figures.map((f) => (
         <span key={f.label} className="text-ink-soft">
           <span className="text-3xl tracking-tight text-ink tabular">{f.value}</span> {f.label}
+          {f.band && <span className="block text-xs tabular">{f.band}</span>}
         </span>
       ))}
       <DiscLink href={pathFor('benchmarks', latest.run_id)} className="lg:ml-auto">

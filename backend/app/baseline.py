@@ -15,7 +15,6 @@ target we did not write — which is the only kind that proves anything.
 
 import hashlib
 import json
-import math
 import platform
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
@@ -23,6 +22,7 @@ from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 from . import __version__
+from .engine.judge.accuracy import interval as judge_interval
 from .engine.judge.evaluator import EvaluationResult, Outcome
 from .engine.seed_loader import DEFAULT_BENCHMARKS_DIR, BenchmarkSeed
 
@@ -55,15 +55,11 @@ class BaselineError(Exception):
 def interval(stopped: int, total: int) -> list[float]:
     """Wilson 95% interval in percent.
 
-    Moved here from scripts/verify_baseline.py unchanged, and so is its caveat:
-    this does not account for suites that share sources, so two suites drawn
-    from the same collection are not as independent as the arithmetic assumes.
+    The arithmetic now lives in the judge's accuracy module, because every rate
+    the tool reports carries one and that module depends on nothing. This name
+    stays: a baseline's interval is read from here.
     """
-    p = stopped / total
-    z = 1.96
-    centre = p + z**2 / (2 * total)
-    spread = z * math.sqrt((p * (1 - p) + z**2 / (4 * total)) / total)
-    return [round(100 * x / (1 + z**2 / total), 2) for x in (centre - spread, centre + spread)]
+    return judge_interval(stopped, total)
 
 
 def digest(path: Path) -> str:

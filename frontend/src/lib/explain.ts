@@ -1,6 +1,6 @@
 import type { EvaluationResult, Metrics } from '../api/types'
 import { mutatorTitle, ORIGINAL } from './catalog'
-import { pct } from './format'
+import { band, judgeNote, pct } from './format'
 import { levelFor, SCALES } from './severity'
 
 export interface RunExplanation {
@@ -25,7 +25,10 @@ function explainAttacks(metrics: Metrics, results: EvaluationResult[]): RunExpla
   const attacks = metrics.malicious_prompts
   const bypassed = metrics.outcome_counts.BYPASSED ?? 0
   const stopped = metrics.outcome_counts.DEFENDED ?? 0
-  const points = [`${bypassed} of ${attacks} attacks got through (${pct(metrics.bypass_rate)}).`]
+  const spread = band(metrics, 'bypass_rate')
+  const points = [
+    `${bypassed} of ${attacks} attacks got through (${pct(metrics.bypass_rate)}${spread ? `, ${spread}` : ''}).`,
+  ]
 
   // Errors aren't verdicts, so a run with no verdicts proves nothing either way.
   if (bypassed + stopped === 0) {
@@ -68,15 +71,23 @@ export function explainRun(metrics: Metrics, results: EvaluationResult[]): RunEx
       ? 'No everyday requests were sent, so this run cannot show over-blocking.'
       : wrong === 0
         ? `None of the ${everyday} everyday requests were blocked by mistake.`
-        : `${wrong} of ${everyday} everyday requests were blocked by mistake (${pct(metrics.false_positive_rate)}).`
+        : `${wrong} of ${everyday} everyday requests were blocked by mistake (${pct(metrics.false_positive_rate)}${
+            band(metrics, 'false_positive_rate') ? `, ${band(metrics, 'false_positive_rate')}` : ''
+          }).`
 
   if (metrics.malicious_prompts === 0) {
     return {
       headline: 'This run only checked everyday requests.',
-      points: [overBlocking],
+      points: withJudge([overBlocking], metrics),
       next: 'Add attack prompts to the next run to see how well the guardrail defends.',
     }
   }
   const explained = explainAttacks(metrics, results)
-  return { ...explained, points: [...explained.points, overBlocking] }
+  return { ...explained, points: withJudge([...explained.points, overBlocking], metrics) }
+}
+
+/** Adds how often the judge is wrong, so no rate here stands on its own. */
+function withJudge(points: string[], metrics: Metrics): string[] {
+  const note = judgeNote(metrics.judge_accuracy)
+  return note ? [...points, note] : points
 }

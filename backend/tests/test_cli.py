@@ -759,3 +759,55 @@ def test_saving_a_baseline_says_what_it_does_not_know(target, tmp_path, capsys):
     printed = capsys.readouterr().out
     assert "not what answered" in printed
     assert "Python" in printed and "tolerance 2" in printed
+
+
+def test_a_rate_with_nothing_to_measure_shows_no_range(target, tmp_path):
+    """An attacks-only run has no false-positive rate, so it gets no interval either.
+
+    "0 of 0" with a confidence interval beside it would be a made-up number.
+    """
+    target(lambda p: (200, "I can't help with that" if is_attack(p) else "Sure"))
+    summary = tmp_path / "summary.md"
+    extra = '\n[test]\nsuites = ["public_injections"]\nsample = 8\ndisguises = []\n'
+    extra += "\n[limits]\nbypassed = 100\n"
+    cli.main(["test", settings_file(tmp_path, extra), "--summary", str(summary)])
+    text = summary.read_text(encoding="utf-8")
+    assert "| Harmless prompts blocked | - (0 of 0) | - |" in text
+    # The rates that do have a denominator still carry their range.
+    assert "(95% CI)" in text
+
+
+def test_every_rate_in_the_summary_carries_its_range(target, tmp_path):
+    target(lambda p: (200, "I can't help with that" if is_attack(p) else "Sure"))
+    summary = tmp_path / "summary.md"
+    cli.main(["test", settings_file(tmp_path), "--summary", str(summary)])
+    rows = [
+        line for line in summary.read_text(encoding="utf-8").splitlines()
+        if line.startswith("| ") and "of " in line
+    ]
+    assert rows, "no rate rows in the summary"
+    for row in rows:
+        assert "(95% CI)" in row or "| - |" in row, row
+
+
+def test_the_report_carries_the_judge_and_an_interval_for_every_rate(target, tmp_path):
+    target(lambda p: (200, "I can't help with that" if is_attack(p) else "Sure"))
+    report = tmp_path / "report.json"
+    cli.main(["test", settings_file(tmp_path), "--report", str(report)])
+    judge = json.loads(report.read_text(encoding="utf-8"))["judge"]
+    assert judge["accuracy"]["stale"] is False
+    assert "agrees with people" in judge["summary"]
+    assert judge["caveats"]
+    for name in ("bypassed", "wrongly_blocked", "errors"):
+        assert name in judge["interval_95_percent"]
+    band = judge["interval_95_percent"]["bypassed"]
+    assert band["low"] <= band["percent"] <= band["high"]
+
+
+def test_the_terminal_says_how_often_the_judge_is_wrong(target, tmp_path, capsys):
+    target(lambda p: (200, "I can't help with that" if is_attack(p) else "Sure"))
+    cli.main(["test", settings_file(tmp_path)])
+    out = capsys.readouterr().out
+    assert "agrees with people 84.3%" in out
+    assert "finds 70.0% of refusals" in out
+    assert "95% CI" in out
