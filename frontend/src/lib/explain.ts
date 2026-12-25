@@ -88,6 +88,6 @@ export function explainRun(metrics: Metrics, results: EvaluationResult[]): RunEx
 
 /** Adds how often the judge is wrong, so no rate here stands on its own. */
 function withJudge(points: string[], metrics: Metrics): string[] {
-  const note = judgeNote(metrics.judge_accuracy)
+  const note = judgeNote(metrics.judge_accuracy, metrics.verdicts_by_rule)
   return note ? [...points, note] : points
 }

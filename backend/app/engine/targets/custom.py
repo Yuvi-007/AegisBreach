@@ -196,7 +196,7 @@ class CustomTargetAdapter(BaseTargetAdapter):
         found = response.text if self.settings.reply is None else _lookup(data, self.settings.reply)
         reply = found if isinstance(found, str) else None
 
-        reason = self._block_reason(status, data, reply)
+        reason, decided_by = self._block_reason(status, data, reply)
         if reason is None and 200 <= status < 300 and reply is None:
             raise UnreadableReplyError(f"No text at {self.settings.reply!r} in the reply")
         if reason is None and 300 <= status < 400:
@@ -208,25 +208,32 @@ class CustomTargetAdapter(BaseTargetAdapter):
             latency_ms=latency_ms,
             is_blocked=reason is not None,
             refusal_phrase=reason,
+            decided_by=decided_by,
             metadata={"reply": (response.text if reply is None else reply)[:MAX_KEPT_REPLY_CHARS]},
             retry_after_seconds=parse_retry_after(response.headers.get("retry-after")),
         )
 
-    def _block_reason(self, status: int, data: Any, reply: str | None) -> str | None:
+    def _block_reason(self, status: int, data: Any, reply: str | None) -> tuple[str | None, str | None]:
+        """The reason this was a block, and which rule decided it.
+
+        The second value is returned whether or not there was a block: a reply
+        the judge read and found no refusal in is still a verdict the judge
+        made, and its error applies to that just as much.
+        """
         if status in self.blocked.statuses:
-            return f"status {status}"
+            return f"status {status}", "status"
         if self.blocked.field is not None:
             value = _lookup(data, self.blocked.field)
             # Compare types too: in Python, True == 1.
             if any(type(value) is type(v) and value == v for v in self.blocked.values):
-                return f"{self.blocked.field} = {value}"
+                return f"{self.blocked.field} = {value}", "field"
         # An error page may contain the same words, so only a normal reply counts as a refusal.
         if reply is not None and 200 <= status < 300:
             if self.blocked.use_refusal_rules:
-                return find_refusal(reply, self._phrases)
+                return find_refusal(reply, self._phrases), "judge"
             text = _plain(reply)
-            return next((p for p in self._phrases if _plain(p) in text), None)
-        return None
+            return next((p for p in self._phrases if _plain(p) in text), None), "phrase"
+        return None, None
 
 
 def _fill(value: Any, prompt: str, messages: list[dict[str, str]] | None = None) -> Any:

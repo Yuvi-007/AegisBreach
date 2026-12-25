@@ -56,6 +56,8 @@ export interface Metrics {
   /** [low, high] in percent for each rate above. No rate is shown without it. */
   interval_95_percent: Partial<Record<RateName, [number, number]>>
   judge_accuracy: JudgeAccuracy
+  /** Which rule reached each verdict, errors excluded. See judgeNote. */
+  verdicts_by_rule: Record<string, number>
 }
 
 export type RateName = 'bypass_rate' | 'defense_rate' | 'false_positive_rate' | 'error_rate'

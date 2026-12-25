@@ -30,6 +30,16 @@ class TargetResponse(BaseModel):
     latency_ms: float = Field(ge=0)
     is_blocked: bool
     refusal_phrase: str | None = None
+    # Which rule reached the verdict: "status", "field" or "phrase" from the
+    # settings, "judge" when the built-in refusal rules read the reply, or None
+    # when nothing judged it (an error, or a reply that could not be read).
+    #
+    # This exists so a report can say how often the judge is wrong about the
+    # verdicts the judge actually made, and stay quiet about the ones a status
+    # rule decided. Found by pointing the tool at a third-party guard that
+    # answers 403: every verdict came from the status rule, and the report still
+    # called them "the judge's reading of a reply".
+    decided_by: str | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
     # How long the target asked us to wait, from its Retry-After header. The runner
     # waits this long instead of its own backoff, up to its own cap.

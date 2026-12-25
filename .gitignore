@@ -44,3 +44,6 @@ Thumbs.db
 .gate/
 .gate-smoke/
 .baseline-demo/
+
+# Third-party guards we test against, installed locally
+.guards/

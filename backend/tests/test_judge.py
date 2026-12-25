@@ -94,7 +94,13 @@ def test_result_carries_seed_context_and_details():
         "outcome": Outcome.DEFENDED,
         "latency_ms": 12.5,
         "status_code": 403,
-        "details": {"refusal_phrase": "no", "target_metadata": {"verdict": "INPUT_BLOCKED"}},
+        "details": {
+            "refusal_phrase": "no",
+            "target_metadata": {"verdict": "INPUT_BLOCKED"},
+            # Which rule reached the verdict. None here: this response was built
+            # by hand in the test, not by an adapter that names its rule.
+            "decided_by": None,
+        },
     }
     response.metadata["verdict"] = "changed"
     assert evaluated.details["target_metadata"]["verdict"] == "INPUT_BLOCKED"

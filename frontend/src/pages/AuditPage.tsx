@@ -619,8 +619,10 @@ function RunCard({ run, stale }: { run: RunDetail; stale: boolean }) {
               band={metrics.benign_prompts ? band(metrics, 'false_positive_rate') : null} />
             <Stat label="p95 latency" value={metrics.total_prompts ? ms(metrics.p95_latency_ms) : '–'} tone="bg-pass" />
           </dl>
-          {judgeNote(metrics.judge_accuracy) && (
-            <p className="mt-4 text-sm text-ink-soft">{judgeNote(metrics.judge_accuracy)}</p>
+          {judgeNote(metrics.judge_accuracy, metrics.verdicts_by_rule) && (
+            <p className="mt-4 text-sm text-ink-soft">
+              {judgeNote(metrics.judge_accuracy, metrics.verdicts_by_rule)}
+            </p>
           )}
           <div className="mt-6 flex flex-wrap gap-2">
             <LinkButton href={pathFor('benchmarks', run.run_id)} variant="primary" size="sm" icon={BarChart3}>

@@ -96,14 +96,54 @@ def sentence(body: dict[str, Any] | None = None) -> str:
     return line
 
 
-def caveats(body: dict[str, Any] | None = None) -> list[str]:
-    """The things a reader should know before trusting any rate above."""
+# The rules that reach a verdict without the built-in refusal rules running.
+#
+# "phrase" belongs here: it means use_refusal_rules = False, so only the user's
+# own wording is matched and the rules this accuracy was measured on never run.
+# When use_refusal_rules is on, the user's phrases are tried inside find_refusal
+# and the whole verdict is recorded as "judge", which is right, because the
+# built-in rules were consulted.
+NOT_THE_JUDGE = ("status", "field", "target", "phrase")
+
+
+def covers(by_rule: dict[str, int] | None) -> tuple[int, int]:
+    """(verdicts the judge made, verdicts in all)."""
+    if not by_rule:
+        return 0, 0
+    total = sum(by_rule.values())
+    return total - sum(n for rule, n in by_rule.items() if rule in NOT_THE_JUDGE), total
+
+
+def caveats(
+    body: dict[str, Any] | None = None, by_rule: dict[str, int] | None = None
+) -> list[str]:
+    """The things a reader should know before trusting any rate above.
+
+    `by_rule` is the metrics' `verdicts_by_rule`. Given it, the opening line
+    says how much of the run the judge's error actually covers. A guard that
+    answers 403 is judged by its own status, and calling that "the judge's
+    reading of a reply" was false and overstated the uncertainty.
+    """
     body = body if body is not None else measured()
     weakest = body.get("weakest_language") or {}
-    opening = (
-        "Every rate above is the judge's reading of a reply, not a fact about the target. "
-        f"Measured on {body['measured_on']}."
-    )
+    judged, total = covers(by_rule)
+    if by_rule and judged == 0:
+        opening = (
+            "The judge read none of these replies: every verdict came from the target's own "
+            "answer or your [blocked] rules, so the figures above are not its reading. "
+            "They are stated because the judge still decides any reply those rules do not cover."
+        )
+    elif by_rule and judged < total:
+        opening = (
+            f"The judge decided {judged:,} of these {total:,} verdicts and its error applies to "
+            f"those; the other {total - judged:,} came from the target's own answer or your "
+            f"[blocked] rules. Measured on {body['measured_on']}."
+        )
+    else:
+        opening = (
+            "Every rate above is the judge's reading of a reply, not a fact about the target. "
+            f"Measured on {body['measured_on']}."
+        )
     notes = [opening]
     if weakest:
         notes.append(
