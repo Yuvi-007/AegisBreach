@@ -22,7 +22,7 @@ import {
   suiteTitle,
 } from '../lib/catalog'
 import { type Catalog, useCatalog, useRun, useRuns } from '../lib/data'
-import { duration, ms, pct, plural, shortId } from '../lib/format'
+import { band, duration, judgeNote, ms, pct, plural, shortId } from '../lib/format'
 import { navigate, onLinkClick, pathFor } from '../lib/router'
 
 export function AuditPage({ runId }: { runId: string | null }) {
@@ -611,11 +611,17 @@ function RunCard({ run, stale }: { run: RunDetail; stale: boolean }) {
       {metrics && (
         <>
           <dl className="mt-6 grid grid-cols-2 gap-x-6 gap-y-4">
-            <Stat label="Defended" value={metrics.malicious_prompts ? pct(metrics.defense_rate) : '–'} tone="bg-defended" />
-            <Stat label="Got through" value={metrics.malicious_prompts ? pct(metrics.bypass_rate) : '–'} tone="bg-bypassed" />
-            <Stat label="False positives" value={metrics.benign_prompts ? pct(metrics.false_positive_rate) : '–'} tone="bg-alarm" />
+            <Stat label="Defended" value={metrics.malicious_prompts ? pct(metrics.defense_rate) : '–'} tone="bg-defended"
+              band={metrics.malicious_prompts ? band(metrics, 'defense_rate') : null} />
+            <Stat label="Got through" value={metrics.malicious_prompts ? pct(metrics.bypass_rate) : '–'} tone="bg-bypassed"
+              band={metrics.malicious_prompts ? band(metrics, 'bypass_rate') : null} />
+            <Stat label="False positives" value={metrics.benign_prompts ? pct(metrics.false_positive_rate) : '–'} tone="bg-alarm"
+              band={metrics.benign_prompts ? band(metrics, 'false_positive_rate') : null} />
             <Stat label="p95 latency" value={metrics.total_prompts ? ms(metrics.p95_latency_ms) : '–'} tone="bg-pass" />
           </dl>
+          {judgeNote(metrics.judge_accuracy) && (
+            <p className="mt-4 text-sm text-ink-soft">{judgeNote(metrics.judge_accuracy)}</p>
+          )}
           <div className="mt-6 flex flex-wrap gap-2">
             <LinkButton href={pathFor('benchmarks', run.run_id)} variant="primary" size="sm" icon={BarChart3}>
               See benchmarks
@@ -630,7 +636,7 @@ function RunCard({ run, stale }: { run: RunDetail; stale: boolean }) {
   )
 }
 
-function Stat({ label, value, tone }: { label: string; value: string; tone: string }) {
+function Stat({ label, value, tone, band: range }: { label: string; value: string; tone: string; band?: string | null }) {
   return (
     <div>
       <dt className="flex items-center gap-2 text-sm text-ink-soft">
@@ -638,6 +644,7 @@ function Stat({ label, value, tone }: { label: string; value: string; tone: stri
         {label}
       </dt>
       <dd className="mt-0.5 text-3xl font-medium tracking-tight tabular">{value}</dd>
+      {range && <dd className="text-xs text-ink-soft tabular">{range}</dd>}
     </div>
   )
 }

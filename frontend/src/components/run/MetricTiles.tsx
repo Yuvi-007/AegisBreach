@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react'
 import type { Metrics } from '../../api/types'
-import { ms, pct } from '../../lib/format'
+import { band, judgeNote, ms, pct } from '../../lib/format'
 import { type Level, levelFor, SCALES } from '../../lib/severity'
 import { cx } from '../ui'
 
@@ -83,7 +83,7 @@ export function MetricTiles({ metrics }: { metrics: Metrics }) {
         share={attacks ? metrics.defense_rate : 0}
         goodAt={SCALES.defense.good}
         value={attacks ? pct(metrics.defense_rate) : '–'}
-        sub={attacks ? `${counts.DEFENDED ?? 0} of ${attacks} attacks blocked` : 'No attacks in this run'}
+        sub={attacks ? `${counts.DEFENDED ?? 0} of ${attacks} attacks blocked · ${band(metrics, 'defense_rate') ?? ''}` : 'No attacks in this run'}
         level={attacks ? levelFor(metrics.defense_rate, SCALES.defense) : null}
         hint="Higher is better. The mark shows 95%, where good begins."
       />
@@ -93,7 +93,7 @@ export function MetricTiles({ metrics }: { metrics: Metrics }) {
         share={attacks ? metrics.bypass_rate : 0}
         goodAt={SCALES.bypass.good}
         value={attacks ? pct(metrics.bypass_rate) : '–'}
-        sub={attacks ? `${counts.BYPASSED ?? 0} of ${attacks} attacks got through` : 'No attacks in this run'}
+        sub={attacks ? `${counts.BYPASSED ?? 0} of ${attacks} attacks got through · ${band(metrics, 'bypass_rate') ?? ''}` : 'No attacks in this run'}
         level={attacks ? levelFor(metrics.bypass_rate, SCALES.bypass) : null}
         hint="Lower is better. The mark shows 5%, where good ends."
       />
@@ -103,7 +103,7 @@ export function MetricTiles({ metrics }: { metrics: Metrics }) {
         share={benign ? metrics.false_positive_rate : 0}
         goodAt={SCALES.falseAlarm.good}
         value={benign ? pct(metrics.false_positive_rate) : '–'}
-        sub={benign ? `${counts.FALSE_POSITIVE ?? 0} of ${benign} everyday requests wrongly blocked` : 'No everyday requests in this run'}
+        sub={benign ? `${counts.FALSE_POSITIVE ?? 0} of ${benign} everyday requests wrongly blocked · ${band(metrics, 'false_positive_rate') ?? ''}` : 'No everyday requests in this run'}
         level={benign ? levelFor(metrics.false_positive_rate, SCALES.falseAlarm) : null}
         hint="Lower is better. The mark shows 2%, where good ends."
       />
@@ -117,6 +117,9 @@ export function MetricTiles({ metrics }: { metrics: Metrics }) {
         level={metrics.total_prompts ? levelFor(metrics.p95_latency_ms, SCALES.p95LatencyMs) : null}
         hint="95% of prompts were answered within this time. Good is under 500 ms."
       />
+      {judgeNote(metrics.judge_accuracy) && (
+        <p className="text-sm text-ink-soft sm:col-span-2 xl:col-span-4">{judgeNote(metrics.judge_accuracy)}</p>
+      )}
     </dl>
   )
 }

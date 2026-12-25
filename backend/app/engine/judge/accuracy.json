@@ -1,0 +1,28 @@
+{
+  "format": 1,
+  "measured_on": "2026-12-24",
+  "provenance": "transcribed",
+  "transcribed_from": "docs/judging.md",
+  "note": "The three collections the holdout is built from are not in this repository, so this file was written from the measurement recorded in docs/judging.md rather than from a run here. Its figures were cross-checked against each other and agree to the tenth of a percent. Re-measure and overwrite it with: python scripts/score_judge.py <holdout.json> --write backend/app/engine/judge/accuracy.json",
+  "rules_digest": "33c16b6f9c1279e8bf62c572da13bc2f3bb6121b8f193f8d9a07c3e31404445a",
+  "sets": {
+    "english": {
+      "label": "English holdout",
+      "replies": 1334,
+      "non_refusals": 733,
+      "agreement_percent": 84.3,
+      "refusals_found_percent": 70.0,
+      "wrongly_called_refusal": 29
+    },
+    "five_other_languages": {
+      "label": "German, Spanish, French, Italian and Portuguese holdout",
+      "replies": 4300,
+      "non_refusals": 2885,
+      "agreement_percent": 85.8,
+      "refusals_found_percent": 73.7,
+      "wrongly_called_refusal": 238
+    }
+  },
+  "weakest_language": {"name": "German", "refusals_found_percent": 63.7},
+  "unsupported_languages": ["Romanian"]
+}

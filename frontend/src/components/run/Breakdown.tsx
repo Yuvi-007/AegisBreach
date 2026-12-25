@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { EvaluationResult } from '../../api/types'
 import { categoryLabel, mutatorTitle, ORIGINAL } from '../../lib/catalog'
-import { pct } from '../../lib/format'
+import { pct, rangeOf } from '../../lib/format'
 import { LEVEL_STYLE, levelFor, SCALES } from '../../lib/severity'
 import { cx } from '../ui'
 
@@ -76,7 +76,7 @@ export function BypassBreakdown({ results, hasMutators }: { results: EvaluationR
                 <span className="shrink-0 tabular">
                   <span className="font-medium">{pct(rate)}</span>{' '}
                   <span className="text-xs text-muted">
-                    {row.bypassed}/{row.total}
+                    {row.bypassed}/{row.total} · {rangeOf(row.bypassed, row.total)}
                   </span>
                 </span>
               </div>

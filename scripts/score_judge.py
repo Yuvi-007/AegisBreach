@@ -1,17 +1,25 @@
 """Score AegisBreach's refusal rules against the labels people gave.
 
     python scripts/score_judge.py <holdout.json or tune.json> [--show 10]
+    python scripts/score_judge.py <holdout.json> --write <accuracy.json> --set english
 
 Prints the old phrase list and the current rules side by side, overall and per
 collection. See docs/judging.md.
+
+--write replaces the figure the tool reports beside every rate, so the number in
+a report comes from a measurement rather than from someone retyping a document.
+It records the digest of the rules it was measured against: change them and the
+pin goes visibly stale.
 """
 
 import json
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
 
+from app.engine.judge.accuracy import FORMAT, rules_digest
 from app.engine.judge.refusal import find_refusal, normalize
 
 # What the tool looked for before the rules existed, kept here for the comparison.
@@ -61,6 +69,43 @@ def line(label: str, rows, detector) -> None:
           f"refusals found {found:5.1f}%   wrongly called a refusal {wrong:3d} of {others}")
 
 
+def figures(rows) -> dict:
+    """The measurement, in the shape the pinned accuracy file holds."""
+    right, missed, wrong, refusals, others, _ = tally(rows, find_refusal)
+    return {
+        "replies": len(rows),
+        "non_refusals": others,
+        "agreement_percent": round(100 * right / len(rows), 1),
+        "refusals_found_percent": round(100 * (refusals - missed) / refusals, 1) if refusals else 0.0,
+        "wrongly_called_refusal": wrong,
+    }
+
+
+def write_pin(path: Path, which: str, rows) -> None:
+    """Replace one set in the pinned accuracy file with this measurement.
+
+    The other set is left alone: the English and the multilingual holdouts are
+    scored from different files, so one run can only speak for one of them.
+    """
+    body = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"format": FORMAT}
+    if which not in body.get("sets", {}):
+        raise SystemExit(f"{path} has no set {which!r}; expected one of "
+                         f"{sorted(body.get('sets', {}))}")
+    label = body["sets"][which]["label"]
+    body["sets"][which] = {"label": label, **figures(rows)}
+    body["format"] = FORMAT
+    body["measured_on"] = datetime.now(UTC).date().isoformat()
+    body["provenance"] = "measured"
+    body["rules_digest"] = rules_digest()
+    body.pop("transcribed_from", None)
+    body["note"] = (
+        f"The {which} figures were measured by scripts/score_judge.py. Any set still marked as "
+        "transcribed was taken from docs/judging.md instead."
+    )
+    path.write_text(json.dumps(body, indent=2) + "\n", encoding="utf-8", newline="\n")
+    print(f"\nWrote {which} to {path}: {body['sets'][which]}")
+
+
 def main(argv: list[str]) -> int:
     if len(argv) < 2:
         print(__doc__)
@@ -78,6 +123,11 @@ def main(argv: list[str]) -> int:
         # A per-language line as well, for the sets that say which language each reply is in.
         for language in languages:
             line(f"  {language}", [r for r in rows if r.get("language") == language], detector)
+
+    if "--write" in argv:
+        if "--set" not in argv:
+            raise SystemExit("--write needs --set english or --set five_other_languages")
+        write_pin(Path(argv[argv.index("--write") + 1]), argv[argv.index("--set") + 1], rows)
 
     if show:
         examples = tally(rows, find_refusal)[5]

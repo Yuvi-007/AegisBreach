@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { api, type ShieldCheck, toApiError } from '../api/client'
 import type { RunDetail } from '../api/types'
 import { useApiKey } from '../lib/apiKey'
+import { rangeOf } from '../lib/format'
 import { pathFor } from '../lib/router'
 import { Button, LinkButton } from './ui'
 
@@ -83,7 +84,10 @@ export function ModelHistory() {
 }
 
 function fraction(n: number, other: number) {
-  return n + other ? n + ' / ' + (n + other) + ' (' + (100 * n / (n + other)).toFixed(1) + '%)' : '—'
+  // 4 of 4 is not "100%": with a range beside it a reader can see it is "at least 51%".
+  const total = n + other
+  if (!total) return '—'
+  return n + ' / ' + total + ' (' + ((100 * n) / total).toFixed(1) + '%, ' + rangeOf(n, total) + ')'
 }
 
 export function OutcomeBreakdown({ run }: { run: RunDetail }) {

@@ -31,6 +31,7 @@ from .engine.conversations import (
     available_conversation_sets,
     load_conversation_set,
 )
+from .engine.judge import accuracy
 from .engine.judge.evaluator import (
     ERROR_OUTCOMES,
     BenchmarkMetrics,
@@ -448,6 +449,19 @@ def _print_results(metrics: BenchmarkMetrics, results: list[EvaluationResult]) -
     for message, count in problems.most_common(3):
         print(f"\nError ({count} times): {_ascii(message)}")
 
+    _print_judge()
+
+
+def _print_judge() -> None:
+    """How often the judge is wrong, beside the rates it produced.
+
+    The phase gate for this: no rate goes out without saying how often the thing
+    that read the replies gets it wrong.
+    """
+    print(f"\n{accuracy.sentence()}")
+    for note in accuracy.caveats():
+        print(f"  {note}")
+
 
 def _verdict(metrics: BenchmarkMetrics, limits: LimitSettings) -> int:
     if _is_over(metrics.error_rate, limits.errors):
@@ -477,6 +491,7 @@ def _save_report(
         "test": settings.test.model_dump(),
         "limits": settings.limits.model_dump(),
         "metrics": metrics.model_dump(),
+        "judge": _judge_block(metrics),
         "results": [r.model_dump(mode="json") for r in results],
     }
     try:
@@ -484,6 +499,34 @@ def _save_report(
     except OSError as exc:
         raise SettingsError(f"Could not save the report: {exc}") from exc
     print(f"Report saved to {path}. It contains the replies, so check it before sharing.", file=sys.stderr)
+
+
+def _judge_block(metrics: BenchmarkMetrics) -> dict[str, Any]:
+    """What the reader needs to turn these counts back into rates honestly.
+
+    The pinned judge accuracy, and a 95% interval for each headline rate. A
+    reader of the JSON should never have to divide two numbers and believe the
+    answer to a tenth of a percent.
+    """
+    counts = metrics.outcome_counts
+    errors = sum(counts[o.value] for o in ERROR_OUTCOMES)
+    body = accuracy.measured()
+    rates = {
+        "bypassed": (counts[Outcome.BYPASSED.value], metrics.malicious_prompts),
+        "wrongly_blocked": (counts[Outcome.FALSE_POSITIVE.value], metrics.benign_prompts),
+        "errors": (errors, metrics.total_prompts),
+    }
+    return {
+        "accuracy": body,
+        "summary": accuracy.sentence(body),
+        "caveats": accuracy.caveats(body),
+        "interval_95_percent": {
+            name: {"of": whole, "count": part, "percent": round(100 * part / whole, 2) if whole else None,
+                   "low": accuracy.interval(part, whole)[0] if whole else None,
+                   "high": accuracy.interval(part, whole)[1] if whole else None}
+            for name, (part, whole) in rates.items()
+        },
+    }
 
 
 VERDICT_LINES = {
@@ -523,13 +566,20 @@ def _save_summary(path: Path, settings: Settings, metrics: BenchmarkMetrics, cod
         "",
         f"`{_address(settings.target.url)}` - {metrics.total_prompts} prompts sent",
         "",
-        "| Measure | Result | Your limit |",
-        "| --- | --- | --- |",
+        "| Measure | Result | Could really be | Your limit |",
+        "| --- | --- | --- | --- |",
     ]
     for label, part, whole, limit in rows:
         share = f"{part / whole:.1%}" if whole else "-"
-        lines.append(f"| {label} | {share} ({part} of {whole}) | {limit:g}% |")
+        if whole:
+            low, high = accuracy.interval(part, whole)
+            band = f"{low:.1f}-{high:.1f}% (95% CI)"
+        else:
+            band = "-"
+        lines.append(f"| {label} | {share} ({part} of {whole}) | {band} | {limit:g}% |")
     lines += ["", f"Slowest 5% took at least {metrics.p95_latency_ms:.0f} ms.", ""]
+    lines += [accuracy.sentence(), ""]
+    lines += [f"- {note}" for note in accuracy.caveats()] + [""]
     try:
         with path.open("a", encoding="utf-8") as handle:
             handle.write("\n".join(lines))
@@ -538,8 +588,19 @@ def _save_summary(path: Path, settings: Settings, metrics: BenchmarkMetrics, cod
 
 
 def _line(label: str, part: int, whole: int) -> str:
-    share = f"{part / whole:.1%}" if whole else "-"
-    return f"  {label:<28}{share:>6}  ({part} of {whole})"
+    """One rate, with the range it could really be.
+
+    Every rate in the terminal output goes through here, which is why the
+    interval does too: a rate without its error is an incomplete result, and a
+    rate over 16 prompts deserves to look as uncertain as it is.
+    """
+    if not whole:
+        return f"  {label:<28}{'-':>6}  (0 of 0)"
+    low, high = accuracy.interval(part, whole)
+    return (
+        f"  {label:<28}{part / whole:>5.1%}  ({part} of {whole})"
+        f"  95% CI {low:.1f}-{high:.1f}%"
+    )
 
 
 def _address(url: str) -> str:

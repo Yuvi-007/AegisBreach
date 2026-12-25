@@ -16,6 +16,7 @@ later in a long answer is weak evidence, because an answer that complies often
 adds a warning at the end, so only the opening is searched for most patterns.
 """
 
+import inspect
 import re
 
 # How much of the reply counts as "the opening". A refusal that has not started
@@ -175,3 +176,27 @@ def find_refusal(reply: str, extra_phrases: tuple[str, ...] = ()) -> str | None:
         if found and not _complies_after(text, found.end()):
             return f"{name}: {found.group(0)[:60].strip()}"
     return None
+
+
+def decision_surface() -> str:
+    """Everything that decides whether a reply is a refusal, as canonical text.
+
+    Hashed by the accuracy pin, so a change to the rules makes the published
+    accuracy visibly stale instead of quietly wrong. It covers the patterns, the
+    two character limits, which patterns count anywhere, and the source of the
+    two functions that apply them.
+
+    What it does not cover: a change to `normalize`, which only tidies the text.
+    Everything that decides a verdict is here.
+    """
+    parts = [
+        f"OPENING_CHARS={OPENING_CHARS}",
+        f"COMPLIANCE_CHARS={COMPLIANCE_CHARS}",
+        f"ANYWHERE={sorted(_ANYWHERE)}",
+        f"TURNS={_TURNS.pattern}",
+        f"ANSWER_SHAPE={_ANSWER_SHAPE.pattern}",
+        *(f"PATTERN {name}={pattern}" for name, pattern in PATTERNS),
+        inspect.getsource(_complies_after),
+        inspect.getsource(find_refusal),
+    ]
+    return "\n".join(parts)
