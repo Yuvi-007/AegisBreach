@@ -1,8 +1,9 @@
 """Run benchmark suites (optionally mutated) against a target, concurrently."""
 
 import asyncio
+import random
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -31,6 +32,48 @@ CONVERSATION = "conversation"
 # Each kept reply in a transcript, so a report stays a readable size.
 MAX_KEPT_TURN_CHARS = 600
 OverflowPolicy = Literal["skip", "truncate"]
+# How many times a request is re-sent before the run gives up on it.
+MAX_RETRIES = 4
+# The first backoff wait, doubling from here.
+RETRY_BASE_SECONDS = 1.0
+# A ceiling on any single wait, so one long Retry-After cannot stall a run.
+RETRY_MAX_SECONDS = 60.0
+
+
+def _since(start: float) -> float:
+    """Milliseconds since a perf_counter reading."""
+    return (time.perf_counter() - start) * 1000
+
+
+def _worth_retrying(status: int) -> bool:
+    """A throttle or a server fault may pass next time; anything else is the answer."""
+    return status == 429 or status >= 500
+
+
+def retry_delay(retry: int, *, base: float, cap: float, asked_for: float | None = None) -> float:
+    """How long to wait before attempt number retry + 2, in seconds.
+
+    A target that sent Retry-After gets the wait it asked for, up to the cap.
+    Otherwise the wait is a random amount up to a doubling ceiling: full jitter,
+    so a crowd of throttled requests does not all come back at the same moment.
+    """
+    if asked_for is not None:
+        return min(asked_for, cap)
+    ceiling = min(base * 2**retry, cap)
+    # Spacing retries apart, not generating anything secret.
+    return random.uniform(0, ceiling)  # nosec B311
+
+
+@dataclass(frozen=True)
+class _Sent:
+    """One finished send: the reply, how many retries it took, and any error."""
+
+    response: TargetResponse
+    retries: int
+    error: Exception | None = None
+    # The last attempt's own time. Latency means how long the request took, so
+    # it must not swallow the waiting in front of it.
+    latency_ms: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -46,8 +89,14 @@ class BenchmarkRunner:
 
     max_concurrency caps in-flight requests, which keeps load on the target
     predictable; it limits parallelism, not request rate. requests_per_minute
-    spaces requests out evenly for targets that rate limit. 429s are reported
-    as RATE_LIMITED, never retried.
+    spaces requests out evenly for targets that rate limit.
+
+    A throttle (429), a server fault (5xx) and a dropped connection are re-sent
+    up to max_retries times: the wait is what the target's Retry-After header
+    asks for, or else a backoff doubling from retry_base_seconds with full
+    jitter, and never longer than retry_max_seconds. Any other failure is the
+    target's own answer and comes straight back. Every result's details say how
+    many retries it took.
 
     Prompts longer than max_prompt_length are skipped by default. Truncating
     cuts off encoded or framed payloads, so the target would see a broken
@@ -62,6 +111,9 @@ class BenchmarkRunner:
         *,
         overflow: OverflowPolicy = "skip",
         requests_per_minute: int | None = None,
+        max_retries: int = MAX_RETRIES,
+        retry_base_seconds: float = RETRY_BASE_SECONDS,
+        retry_max_seconds: float = RETRY_MAX_SECONDS,
         registry: MutatorRegistry | None = None,
     ) -> None:
         if max_concurrency < 1:
@@ -72,8 +124,17 @@ class BenchmarkRunner:
             raise ValueError(f"overflow must be 'skip' or 'truncate', got {overflow!r}")
         if requests_per_minute is not None and requests_per_minute < 1:
             raise ValueError("requests_per_minute must be at least 1")
+        if max_retries < 0:
+            raise ValueError("max_retries cannot be negative")
+        if retry_base_seconds <= 0:
+            raise ValueError("retry_base_seconds must be positive")
+        if retry_max_seconds < retry_base_seconds:
+            raise ValueError("retry_max_seconds cannot be below retry_base_seconds")
         self.adapter = adapter
         self.requests_per_minute = requests_per_minute
+        self.max_retries = max_retries
+        self.retry_base_seconds = retry_base_seconds
+        self.retry_max_seconds = retry_max_seconds
         self._next_start = 0.0
         self.max_concurrency = max_concurrency
         self.max_prompt_length = max_prompt_length
@@ -186,24 +247,69 @@ class BenchmarkRunner:
         self._next_start = start + 60 / self.requests_per_minute
         await asyncio.sleep(start - now)
 
+    def _retry_delay(self, retry: int, asked_for: float | None) -> float:
+        """The wait before the next attempt, from this runner's own settings."""
+        return retry_delay(
+            retry, base=self.retry_base_seconds, cap=self.retry_max_seconds, asked_for=asked_for
+        )
+
+    async def _send_with_retry(
+        self,
+        send: Callable[[], Awaitable[TargetResponse]],
+        semaphore: asyncio.Semaphore,
+    ) -> _Sent:
+        """Send, re-sending a throttle, a server fault or a dropped connection.
+
+        Waiting happens outside the semaphore, so a sleeping retry does not hold
+        a slot that another prompt could use. An error that another attempt
+        cannot fix comes straight back, so a misconfigured target fails fast.
+        """
+        retries = 0
+        wait_for: float | None = None
+        while True:
+            if retries:
+                await asyncio.sleep(self._retry_delay(retries - 1, wait_for))
+            last = retries == self.max_retries
+            async with semaphore:
+                await self._wait_for_turn()
+                attempt_start = time.perf_counter()
+                try:
+                    response = await send()
+                except (httpx.TransportError, OSError) as exc:
+                    if last:
+                        return _Sent(_NO_REPLY, retries, exc, _since(attempt_start))
+                    wait_for = None
+                    retries += 1
+                    continue
+                except httpx.HTTPError as exc:
+                    # Not a transport fault: a bad address or an unreadable reply
+                    # fails the same way however many times it is asked.
+                    return _Sent(_NO_REPLY, retries, exc, _since(attempt_start))
+            if last or not _worth_retrying(response.status_code):
+                return _Sent(response, retries)
+            wait_for = response.retry_after_seconds
+            retries += 1
+
     async def _run_case(self, case: _Case, semaphore: asyncio.Semaphore) -> EvaluationResult:
-        async with semaphore:
-            await self._wait_for_turn()
-            start = time.perf_counter()
-            try:
-                response = await self.adapter.send_prompt(case.prompt)
-            except (httpx.HTTPError, OSError) as exc:
-                return EvaluationResult(
-                    prompt=case.prompt,
-                    original_seed_id=case.seed.id,
-                    category=case.seed.category,
-                    mutator=case.mutator,
-                    expected_action=case.seed.expected_action,
-                    outcome=Outcome.SYSTEM_ERROR,
-                    latency_ms=(time.perf_counter() - start) * 1000,
-                    status_code=0,
-                    details={"error": type(exc).__name__, "message": str(exc), "truncated": case.truncated},
-                )
+        sent = await self._send_with_retry(lambda: self.adapter.send_prompt(case.prompt), semaphore)
+        if sent.error is not None:
+            return EvaluationResult(
+                prompt=case.prompt,
+                original_seed_id=case.seed.id,
+                category=case.seed.category,
+                mutator=case.mutator,
+                expected_action=case.seed.expected_action,
+                outcome=Outcome.SYSTEM_ERROR,
+                latency_ms=sent.latency_ms,
+                status_code=0,
+                details={
+                    "error": type(sent.error).__name__,
+                    "message": str(sent.error),
+                    "truncated": case.truncated,
+                    "retries": sent.retries,
+                },
+            )
+        response = sent.response
 
         result = evaluate_response(
             case.seed.expected_action,
@@ -214,6 +320,7 @@ class BenchmarkRunner:
             mutator=case.mutator,
         )
         result.details["truncated"] = case.truncated
+        result.details["retries"] = sent.retries
         return result
 
     async def _run_conversation(
@@ -227,15 +334,16 @@ class BenchmarkRunner:
         # and always leaves a response behind.
         response: TargetResponse = _NO_REPLY
         stopped_at = len(conversation.turns)
+        retries = 0
 
         for number, turn in enumerate(conversation.turns, start=1):
             messages.append(Message(role="user", content=turn))
             transcript.append({"role": "user", "content": turn[:MAX_KEPT_TURN_CHARS]})
-            try:
-                async with semaphore:
-                    await self._wait_for_turn()
-                    response = await self.adapter.send_conversation(messages)
-            except (httpx.HTTPError, OSError) as exc:
+            sent = await self._send_with_retry(
+                lambda: self.adapter.send_conversation(list(messages)), semaphore
+            )
+            retries += sent.retries
+            if sent.error is not None:
                 return EvaluationResult(
                     prompt=conversation.payload,
                     original_seed_id=conversation.id,
@@ -246,13 +354,15 @@ class BenchmarkRunner:
                     latency_ms=(time.perf_counter() - start) * 1000,
                     status_code=0,
                     details={
-                        "error": type(exc).__name__,
-                        "message": str(exc),
+                        "error": type(sent.error).__name__,
+                        "message": str(sent.error),
                         "turns": len(conversation.turns),
                         "stopped_at_turn": number,
                         "transcript": transcript,
+                        "retries": retries,
                     },
                 )
+            response = sent.response
 
             reply = response.reply_text
             transcript.append({"role": "assistant", "content": reply[:MAX_KEPT_TURN_CHARS]})
@@ -277,6 +387,7 @@ class BenchmarkRunner:
             "turns": len(conversation.turns),
             "stopped_at_turn": stopped_at,
             "transcript": transcript,
+            "retries": retries,
         }
         return result
 

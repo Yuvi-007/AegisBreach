@@ -25,6 +25,7 @@ from .base import (
     ConversationsUnsupportedError,
     Message,
     TargetResponse,
+    parse_retry_after,
 )
 from .nemo_shield import read_capped
 
@@ -208,6 +209,7 @@ class CustomTargetAdapter(BaseTargetAdapter):
             is_blocked=reason is not None,
             refusal_phrase=reason,
             metadata={"reply": (response.text if reply is None else reply)[:MAX_KEPT_REPLY_CHARS]},
+            retry_after_seconds=parse_retry_after(response.headers.get("retry-after")),
         )
 
     def _block_reason(self, status: int, data: Any, reply: str | None) -> str | None:

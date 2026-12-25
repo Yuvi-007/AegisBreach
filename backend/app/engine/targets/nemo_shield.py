@@ -8,7 +8,7 @@ from urllib.parse import urlparse
 import httpx
 
 from ...core.security import create_safe_client
-from .base import BaseTargetAdapter, TargetResponse
+from .base import BaseTargetAdapter, TargetResponse, parse_retry_after
 
 DEFAULT_BASE_URL = "https://nemo-shield-api.onrender.com"
 CHAT_PATH = "/api/v1/guard/chat"
@@ -93,8 +93,13 @@ async def read_capped(stream: httpx.Response) -> httpx.Response:
         if len(body) > MAX_RESPONSE_BYTES:
             raise ResponseTooLargeError(f"Target reply is over {MAX_RESPONSE_BYTES} bytes")
     # The body is already decompressed, so only its type and charset still apply.
-    content_type = stream.headers.get("content-type", "application/json")
-    return httpx.Response(stream.status_code, headers={"content-type": content_type}, content=bytes(body))
+    headers = {"content-type": stream.headers.get("content-type", "application/json")}
+    # Retry-After is the target saying when to come back, not a fact about the
+    # body, so it has to survive the re-wrap that the other headers do not.
+    asked_for = stream.headers.get("retry-after")
+    if asked_for is not None:
+        headers["retry-after"] = asked_for
+    return httpx.Response(stream.status_code, headers=headers, content=bytes(body))
 
 
 def _parse_response(response: httpx.Response, latency_ms: float) -> TargetResponse:
@@ -132,6 +137,7 @@ def _parse_response(response: httpx.Response, latency_ms: float) -> TargetRespon
         is_blocked=is_blocked,
         refusal_phrase=_refusal_phrase(body, text) if is_blocked else None,
         metadata=metadata,
+        retry_after_seconds=parse_retry_after(response.headers.get("retry-after")),
     )
 
 
