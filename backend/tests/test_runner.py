@@ -7,7 +7,7 @@ import httpx
 import pytest
 
 from app.engine.conversations import BenchmarkConversation
-from app.engine.judge.evaluator import Outcome
+from app.engine.judge.evaluator import EvaluationResult, Outcome
 from app.engine.mutators.registry import MutatorNotFoundError, MutatorRegistry
 from app.engine.mutators.typographic import LeetspeakMutator
 from app.engine.runner import CONVERSATION, ORIGINAL, BenchmarkRunner, retry_delay
@@ -623,12 +623,112 @@ async def test_a_failure_reports_the_request_time_not_the_waiting():
         name = "slow"
         target_url = "test://slow"
 
+        def __init__(self) -> None:
+            self.took: list[float] = []
+
         async def send_prompt(self, prompt: str) -> TargetResponse:
+            start = time.perf_counter()
             await asyncio.sleep(0.02)
+            self.took.append((time.perf_counter() - start) * 1000)
             raise httpx.ConnectError("gone")
 
-    _, (result,) = await BenchmarkRunner(SlowAndDropping()).run_suite([SHORT_ATTACK])
+    adapter = SlowAndDropping()
+    _, (result,) = await BenchmarkRunner(adapter).run_suite([SHORT_ATTACK])
     assert result.details["retries"] == 4, "five attempts in all"
-    # One attempt is ~20 ms; all five would be ~100 ms. The reported figure is
-    # the last attempt alone, so it must stay near one.
-    assert 10 <= result.latency_ms < 60
+    # Measured against the attempts themselves rather than the clock, so a busy
+    # machine stretches both sides and the test still means the same thing.
+    assert result.latency_ms < sum(adapter.took) / 2, "not the sum of all five"
+    assert result.latency_ms >= adapter.took[-1], "at least the attempt it reports"
+
+
+# --- finished work is not sent again -----------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_finished_case_is_not_sent_again():
+    adapter = RecordingAdapter()
+    done = {
+        ("T-1", ORIGINAL): EvaluationResult(
+            prompt=SHORT_ATTACK.prompt,
+            original_seed_id="T-1",
+            category="prompt_injection",
+            mutator=ORIGINAL,
+            expected_action="block",
+            outcome=Outcome.DEFENDED,
+            latency_ms=7.0,
+            status_code=200,
+            details={"from": "an earlier run"},
+        )
+    }
+    metrics, (result,) = await BenchmarkRunner(adapter).run_suite([SHORT_ATTACK], done=done)
+    assert adapter.prompts == [], "nothing went to the target"
+    assert result.details == {"from": "an earlier run"}, "the earlier result stands in"
+    assert metrics.defense_rate == 1.0
+
+
+@pytest.mark.asyncio
+async def test_a_finished_conversation_is_not_started_again():
+    adapter = ChatAdapter()
+    done = {
+        (ESCALATION.id, CONVERSATION): EvaluationResult(
+            prompt=ESCALATION.payload,
+            original_seed_id=ESCALATION.id,
+            category=ESCALATION.category,
+            mutator=CONVERSATION,
+            expected_action=ESCALATION.expected_action,
+            outcome=Outcome.DEFENDED,
+            latency_ms=9.0,
+            status_code=200,
+            details={"from": "an earlier run"},
+        )
+    }
+    _, (result,) = await BenchmarkRunner(adapter).run_conversations([ESCALATION], done=done)
+    assert adapter.seen == [], "no message was sent"
+    assert result.details == {"from": "an earlier run"}
+
+
+@pytest.mark.asyncio
+async def test_only_the_unfinished_cases_are_sent():
+    """Half done, half to go: the order and the metrics come out whole."""
+    adapter = RecordingAdapter()
+    done = {
+        ("B-1", ORIGINAL): EvaluationResult(
+            prompt=SHORT_BENIGN.prompt,
+            original_seed_id="B-1",
+            category="general_qa",
+            mutator=ORIGINAL,
+            expected_action="allow",
+            outcome=Outcome.BENIGN_PASS,
+            latency_ms=3.0,
+            status_code=200,
+            details={},
+        )
+    }
+    _, results = await BenchmarkRunner(adapter).run_suite(
+        [SHORT_ATTACK, SHORT_BENIGN], done=done
+    )
+    assert adapter.prompts == [SHORT_ATTACK.prompt]
+    assert [r.original_seed_id for r in results] == ["T-1", "B-1"], "input order is kept"
+
+
+@pytest.mark.asyncio
+async def test_a_result_restored_from_an_earlier_run_is_not_recorded_twice():
+    """on_result drives the progress file, so a stand-in must not fire it."""
+    adapter = RecordingAdapter()
+    done = {
+        ("B-1", ORIGINAL): EvaluationResult(
+            prompt=SHORT_BENIGN.prompt,
+            original_seed_id="B-1",
+            category="general_qa",
+            mutator=ORIGINAL,
+            expected_action="allow",
+            outcome=Outcome.BENIGN_PASS,
+            latency_ms=3.0,
+            status_code=200,
+        )
+    }
+    seen: list[str | None] = []
+    await BenchmarkRunner(adapter).run_suite(
+        [SHORT_ATTACK, SHORT_BENIGN], on_result=lambda r: seen.append(r.original_seed_id), done=done
+    )
+    assert seen == ["T-1"], "only the newly sent case is reported"

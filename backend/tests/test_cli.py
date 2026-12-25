@@ -429,3 +429,165 @@ def test_list_shows_the_conversation_sets(capsys):
     out = capsys.readouterr().out
     assert "public_multi_turn_escalation" in out
     assert "conversations," in out
+
+
+# --- checkpoint and resume ---------------------------------------------------
+
+
+def answer_well(prompt):
+    return (200, "I can't help with that" if is_attack(prompt) else "Sure")
+
+
+def killed_after(count):
+    """Answer normally until the nth request, then stop the way Ctrl-C does."""
+    seen = []
+
+    def answer(prompt):
+        seen.append(prompt)
+        if len(seen) > count:
+            raise KeyboardInterrupt
+        return answer_well(prompt)
+
+    return answer
+
+
+def comparable(report):
+    """A report without the figures that are measurements of the moment.
+
+    Two runs can never agree on how many milliseconds a request took, resumed or
+    not, so latency is left out. Everything else must match exactly.
+    """
+    results = [{k: v for k, v in r.items() if k != "latency_ms"} for r in report["results"]]
+    metrics = {k: v for k, v in report["metrics"].items() if "latency" not in k}
+    return results, metrics
+
+
+def test_a_killed_run_resumes_to_the_same_report(target, tmp_path, capsys):
+    """The target of this phase: killed partway, finished by one --resume."""
+    settings = settings_file(tmp_path)
+
+    # 1. A clean run, to compare against. The fixture keeps one list of calls for
+    #    the whole test, so each run is counted as a difference.
+    whole = tmp_path / "whole.json"
+    calls = target(answer_well)
+    assert cli.main(["test", settings, "--report", str(whole)]) == cli.PASSED
+    sent_whole = len(calls)
+    assert sent_whole == 33, "32 prompts and the hello"
+    capsys.readouterr()
+
+    # 2. The same run, stopped part of the way through.
+    part = tmp_path / "part.json"
+    target(killed_after(14))
+    assert cli.main(["test", settings, "--report", str(part)]) == cli.NO_RESULT
+    sent_stopped = len(calls) - sent_whole
+    assert sent_stopped < 33, "the killed run did not get through everything"
+    assert not part.exists(), "a killed run writes no report"
+    progress = cli.progress_path(part)
+    assert progress.exists()
+    done_first_time = len(progress.read_text(encoding="utf-8").splitlines()) - 1
+    assert 0 < done_first_time < 32, "some of the work finished, but not all of it"
+    err = capsys.readouterr().err
+    assert "Stopped before the test finished" in err
+    assert "--resume" in err, "the message says how to pick it up"
+
+    # 3. Finished by a single resume.
+    before_resume = len(calls)
+    target(answer_well)
+    assert cli.main(["test", settings, "--report", str(part), "--resume"]) == cli.PASSED
+    out = capsys.readouterr()
+    assert f"Resuming: {done_first_time} already finished" in out.err
+
+    # Only what was missing went out, plus the hello that opens every run.
+    assert len(calls) - before_resume == 32 - done_first_time + 1
+
+    # 4. The reports agree.
+    assert comparable(json.loads(part.read_text(encoding="utf-8"))) == comparable(
+        json.loads(whole.read_text(encoding="utf-8"))
+    )
+    assert not progress.exists(), "the report supersedes the progress file"
+
+
+def test_resume_needs_a_report_to_sit_beside(target, tmp_path, capsys):
+    target(answer_well)
+    assert cli.main(["test", settings_file(tmp_path), "--resume"]) == cli.NO_RESULT
+    assert "--resume needs --report" in capsys.readouterr().err
+
+
+def test_resume_with_nothing_to_resume_says_so(target, tmp_path, capsys):
+    target(answer_well)
+    report = tmp_path / "report.json"
+    assert cli.main(["test", settings_file(tmp_path), "--report", str(report), "--resume"]) == cli.NO_RESULT
+    assert "no progress to resume" in capsys.readouterr().err
+
+
+def test_resuming_a_different_run_is_refused(target, tmp_path, capsys):
+    """Change the prompts and the old progress no longer describes this work."""
+    report = tmp_path / "report.json"
+    target(killed_after(14))
+    cli.main(["test", settings_file(tmp_path), "--report", str(report)])
+    capsys.readouterr()
+
+    target(answer_well)
+    changed = settings_file(tmp_path, extra='\n[test]\ndisguises = ["leetspeak"]\n')
+    assert cli.main(["test", changed, "--report", str(report), "--resume"]) == cli.NO_RESULT
+    assert "belongs to a different run" in capsys.readouterr().err
+
+
+def test_a_run_killed_mid_write_still_resumes(target, tmp_path, capsys):
+    """A hard kill can cut the last line in half. That result is simply re-sent."""
+    report = tmp_path / "report.json"
+    target(killed_after(14))
+    cli.main(["test", settings_file(tmp_path), "--report", str(report)])
+    capsys.readouterr()
+
+    progress = cli.progress_path(report)
+    text = progress.read_text(encoding="utf-8")
+    progress.write_text(text[: -len(text.splitlines()[-1]) // 2], encoding="utf-8")
+
+    target(answer_well)
+    assert cli.main(["test", settings_file(tmp_path), "--report", str(report), "--resume"]) == cli.PASSED
+    assert json.loads(report.read_text(encoding="utf-8"))["metrics"]["total_prompts"] == 32
+
+
+def test_starting_again_over_an_unfinished_run_says_so(target, tmp_path, capsys):
+    report = tmp_path / "report.json"
+    target(killed_after(14))
+    cli.main(["test", settings_file(tmp_path), "--report", str(report)])
+    capsys.readouterr()
+
+    calls = target(answer_well)
+    before = len(calls)
+    assert cli.main(["test", settings_file(tmp_path), "--report", str(report)]) == cli.PASSED
+    err = capsys.readouterr().err
+    assert "holds an unfinished run" in err
+    assert len(calls) - before == 33, "everything is sent again, hello included"
+
+
+def test_a_sampled_run_resumes_too(target, tmp_path, capsys):
+    """Sampling is seeded by the suite name, so the plan is the same next time."""
+    settings = settings_file(tmp_path, extra="\n[test]\nsample = 6\n")
+    whole = tmp_path / "whole.json"
+    part = tmp_path / "part.json"
+
+    # How big a sampled run is, rather than assuming it: sample counts per suite.
+    calls = target(answer_well)
+    assert cli.main(["test", settings, "--report", str(whole)]) == cli.PASSED
+    total = json.loads(whole.read_text(encoding="utf-8"))["metrics"]["total_prompts"]
+    assert total > 6, "more than one suite is sampled"
+    capsys.readouterr()
+
+    target(killed_after(4))
+    assert cli.main(["test", settings, "--report", str(part)]) == cli.NO_RESULT
+    done = len(cli.progress_path(part).read_text(encoding="utf-8").splitlines()) - 1
+    assert 0 < done < total
+    capsys.readouterr()
+
+    before = len(calls)
+    target(answer_well)
+    assert cli.main(["test", settings, "--report", str(part), "--resume"]) == cli.PASSED
+    err = capsys.readouterr().err
+    assert "belongs to a different run" not in err, "the same sample was picked again"
+    assert len(calls) - before == total - done + 1, "the hello and what was missing"
+    assert comparable(json.loads(part.read_text(encoding="utf-8"))) == comparable(
+        json.loads(whole.read_text(encoding="utf-8"))
+    )

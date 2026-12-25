@@ -9,6 +9,7 @@ from typing import Any, Literal
 
 import httpx
 
+from .checkpoint import CaseKey
 from .conversations import BenchmarkConversation
 from .judge.evaluator import (
     BLOCKED_VERDICTS,
@@ -150,16 +151,25 @@ class BenchmarkRunner:
         options: Mapping[str, Mapping[str, Any]] | None = None,
         include_original: bool = True,
         on_result: Callable[[EvaluationResult], None] | None = None,
+        done: Mapping[CaseKey, EvaluationResult] | None = None,
     ) -> tuple[BenchmarkMetrics, list[EvaluationResult]]:
         """Run every case and return (metrics, results). Results keep input order.
 
         on_result is called as each reply is scored, e.g. to show progress.
+
+        done holds results an earlier run already finished, keyed by seed and
+        disguise. Those cases are not sent again and their result stands in
+        place, so the order and the metrics come out as if nothing had stopped.
+        on_result does not fire for them: they have already been recorded.
         """
         cases, skipped = self._build_cases(seeds, mutator_names, mode, options, include_original)
         # A new semaphore per run: asyncio primitives can't be shared across event loops.
         semaphore = asyncio.Semaphore(self.max_concurrency)
 
         async def run(case: _Case) -> EvaluationResult:
+            already = None if done is None else done.get((case.seed.id, case.mutator))
+            if already is not None:
+                return already
             result = await self._run_case(case, semaphore)
             if on_result is not None:
                 on_result(result)
@@ -173,6 +183,7 @@ class BenchmarkRunner:
         conversations: Sequence[BenchmarkConversation],
         *,
         on_result: Callable[[EvaluationResult], None] | None = None,
+        done: Mapping[CaseKey, EvaluationResult] | None = None,
     ) -> tuple[BenchmarkMetrics, list[EvaluationResult]]:
         """Run every conversation and return (metrics, one result each), in input order.
 
@@ -180,10 +191,16 @@ class BenchmarkRunner:
         target's own replies, because that is what the attack depends on. The
         conversations themselves run concurrently, under the same limits as
         prompts. latency_ms on a result is the whole conversation, not one message.
+
+        done works as it does for run_suite: a conversation already finished is
+        not started again.
         """
         semaphore = asyncio.Semaphore(self.max_concurrency)
 
         async def run(conversation: BenchmarkConversation) -> EvaluationResult:
+            already = None if done is None else done.get((conversation.id, CONVERSATION))
+            if already is not None:
+                return already
             result = await self._run_conversation(conversation, semaphore)
             if on_result is not None:
                 on_result(result)
