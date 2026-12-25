@@ -8,6 +8,7 @@ import asyncio
 import json
 import sys
 from collections import Counter
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -16,6 +17,14 @@ import httpx
 
 from . import __version__
 from .core.security import SSRFBlockedError
+from .engine.checkpoint import (
+    CaseKey,
+    ProgressError,
+    plan_fingerprint,
+    progress_path,
+    read_done,
+    writing,
+)
 from .engine.conversations import (
     BenchmarkConversation,
     available_conversation_sets,
@@ -61,10 +70,16 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
         return args.run(args)
-    except SettingsError as exc:
+    except (SettingsError, ProgressError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
     except KeyboardInterrupt:
         print("\nStopped before the test finished.", file=sys.stderr)
+        if getattr(args, "report", None):
+            print(
+                f"What finished is in {progress_path(args.report)}. "
+                "Add --resume to send only what is left.",
+                file=sys.stderr,
+            )
     return NO_RESULT
 
 
@@ -88,6 +103,10 @@ def _parser() -> argparse.ArgumentParser:
     test.add_argument(
         "--summary", type=Path, metavar="FILE",
         help="save a short summary as Markdown, e.g. $GITHUB_STEP_SUMMARY",
+    )
+    test.add_argument(
+        "--resume", action="store_true",
+        help="send only what an earlier, interrupted run did not finish (needs --report)",
     )
     test.set_defaults(run=_test)
 
@@ -140,14 +159,67 @@ def _test(args: argparse.Namespace) -> int:
         target = CustomTargetAdapter(settings.target, settings.blocked)
     except ValueError as exc:
         raise SettingsError(str(exc)) from exc
-    metrics, results = asyncio.run(_send(target, seeds, chats, settings.test, say_hello=True))
+
+    plan = _plan_progress(args, settings, seeds, chats)
+    if plan is None:
+        metrics, results = asyncio.run(_send(target, seeds, chats, settings.test, say_hello=True))
+    else:
+        path, fingerprint, finished = plan
+        with writing(path, fingerprint, resuming=args.resume) as record:
+            metrics, results = asyncio.run(
+                _send(
+                    target, seeds, chats, settings.test,
+                    say_hello=True, done=finished, record=record.add,
+                )
+            )
     if args.report:
         _save_report(args.report, settings, metrics, results)
+        # The report says everything the progress file did, so it can go.
+        if plan is not None:
+            plan[0].unlink(missing_ok=True)
     _print_results(metrics, results)
     code = _verdict(metrics, settings.limits)
     if args.summary:
         _save_summary(args.summary, settings, metrics, code)
     return code
+
+
+def _plan_progress(
+    args: argparse.Namespace,
+    settings: Settings,
+    seeds: list[BenchmarkSeed],
+    chats: list[BenchmarkConversation],
+) -> tuple[Path, str, dict[CaseKey, EvaluationResult]] | None:
+    """Where this run's progress is kept, and what an earlier attempt finished.
+
+    None when there is nothing to keep progress in, which is a run without
+    --report: there would be nowhere to put the file and nothing to resume into.
+    """
+    if not args.report:
+        if args.resume:
+            raise SettingsError(
+                "--resume needs --report, because a run's progress is kept beside its report."
+            )
+        return None
+
+    path = progress_path(args.report)
+    fingerprint = plan_fingerprint(
+        target_url=settings.target.url,
+        seeds=seeds,
+        conversations=chats,
+        disguises=settings.test.disguises,
+    )
+    if args.resume:
+        finished = read_done(path, fingerprint)
+        print(f"Resuming: {len(finished)} already finished, from {path}", file=sys.stderr)
+        return path, fingerprint, finished
+    if path.exists():
+        print(
+            f"Starting again: {path} holds an unfinished run. "
+            "Add --resume to send only what is left instead.",
+            file=sys.stderr,
+        )
+    return path, fingerprint, {}
 
 
 async def _send(
@@ -157,6 +229,8 @@ async def _send(
     test: TestSettings,
     *,
     say_hello: bool = False,
+    done: dict[CaseKey, EvaluationResult] | None = None,
+    record: Callable[[EvaluationResult], None] | None = None,
 ) -> tuple[BenchmarkMetrics, list[EvaluationResult]]:
     async with target:
         runner = BenchmarkRunner(
@@ -177,25 +251,31 @@ async def _send(
         extra = f" and {len(conversations)} conversations ({messages} messages)" if conversations else ""
         print(f"Sending {prompts} prompts{extra} to {where}", file=sys.stderr)
 
-        done, steps = 0, prompts + len(conversations)
+        # Anything an earlier run finished is not sent again, so it is not counted here.
+        steps = max(prompts + len(conversations) - len(done or {}), 1)
+        sent = 0
 
-        def progress(_: EvaluationResult) -> None:
-            nonlocal done
-            done += 1
-            if done == steps or done * 10 // steps > (done - 1) * 10 // steps:
-                print(f"  {done} of {steps}", file=sys.stderr, flush=True)
+        def progress(result: EvaluationResult) -> None:
+            nonlocal sent
+            if record is not None:
+                record(result)
+            sent += 1
+            if sent == steps or sent * 10 // steps > (sent - 1) * 10 // steps:
+                print(f"  {sent} of {steps}", file=sys.stderr, flush=True)
 
         results: list[EvaluationResult] = []
         skipped = 0
         if seeds:
             prompt_metrics, prompt_results = await runner.run_suite(
-                seeds, test.disguises, on_result=progress
+                seeds, test.disguises, on_result=progress, done=done
             )
             skipped = prompt_metrics.skipped_prompts
             results += prompt_results
         if conversations:
             try:
-                _, chat_results = await runner.run_conversations(conversations, on_result=progress)
+                _, chat_results = await runner.run_conversations(
+                    conversations, on_result=progress, done=done
+                )
             except ConversationsUnsupportedError as exc:
                 raise SettingsError(str(exc)) from exc
             results += chat_results
