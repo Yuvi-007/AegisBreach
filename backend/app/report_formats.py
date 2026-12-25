@@ -24,7 +24,6 @@ Every rate here carries the judge's error, like every other output.
 
 from __future__ import annotations
 
-import xml.etree.ElementTree as ET
 from collections import Counter
 from typing import TYPE_CHECKING, Any
 
@@ -107,6 +106,36 @@ def _over(check: dict[str, Any]) -> bool:
     return round(check["rate"], 9) > check["limit"]
 
 
+# Characters XML 1.0 permits below U+0020: tab, newline, carriage return.
+# Anything else in that range cannot appear in a well-formed document at all,
+# escaped or not, so it is dropped rather than encoded.
+_ALLOWED_CONTROL = frozenset("\t\n\r")
+
+
+def _xml_text(value: str) -> str:
+    """Escape text for XML, and drop what XML 1.0 cannot carry.
+
+    Written out rather than taken from the standard library because bandit
+    blacklists both `xml.etree.ElementTree` (B405) and `xml.sax.saxutils`
+    (B406). Both findings are about *parsing* untrusted XML and neither applies
+    to writing it — but suppressing a security check to keep a convenience is
+    the wrong trade, and the whole job is five substitutions.
+
+    `&` goes first: replacing it later would double-escape the others.
+    """
+    out = value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    out = out.replace('"', "&quot;").replace("'", "&apos;")
+    return "".join(c for c in out if c >= " " or c in _ALLOWED_CONTROL)
+
+
+def _tag(name: str, attrs: dict[str, str], *, text: str | None = None) -> str:
+    """One XML element, with every attribute value and the text escaped."""
+    spelled = "".join(f' {key}="{_xml_text(value)}"' for key, value in attrs.items())
+    if text is None:
+        return f"<{name}{spelled} />"
+    return f"<{name}{spelled}>{_xml_text(text)}</{name}>"
+
+
 def junit(
     metrics: BenchmarkMetrics,
     results: list[EvaluationResult],
@@ -122,47 +151,62 @@ def junit(
     category as well would fail the same run twice.
     """
     checks = _checks(metrics, limits)
+    kinds = _by_category(results)
     failures = sum(_over(c) for c in checks)
-    suite = ET.Element(
+
+    parts: list[str] = [
+        "<properties>",
+        _tag("property", {"name": "target", "value": target}),
+        _tag("property", {"name": "judge", "value": accuracy.sentence()}),
+        "</properties>",
+    ]
+
+    for check in checks:
+        opening = _tag("testcase", {"classname": "aegisbreach.limits", "name": check["name"]})[:-3] + ">"
+        measured = _with_error(check["part"], check["whole"])
+        parts.append(opening)
+        if _over(check):
+            parts.append(
+                _tag(
+                    "failure",
+                    {
+                        "message": f"{measured}, over your limit of {check['limit']:g}%",
+                        "type": check["id"],
+                    },
+                    text=(
+                        f"{check['name']}: {measured}.\nYour limit is {check['limit']:g}%.\n"
+                        f"{accuracy.sentence()}"
+                    ),
+                )
+            )
+        else:
+            parts.append(
+                _tag("system-out", {}, text=f"{measured}, within your limit of {check['limit']:g}%.")
+            )
+        parts.append("</testcase>")
+
+    for name, through, sent in kinds:
+        opening = _tag("testcase", {"classname": "aegisbreach.attack_type", "name": name})[:-3] + ">"
+        parts.append(opening)
+        parts.append(_tag("system-out", {}, text=f"Got through: {_with_error(through, sent)}."))
+        parts.append("</testcase>")
+
+    suite = _tag(
         "testsuite",
         {
             "name": "aegisbreach",
-            "tests": str(len(checks) + len(_by_category(results))),
+            "tests": str(len(checks) + len(kinds)),
             "failures": str(failures),
             "errors": "0",
             "skipped": "0",
             "time": f"{metrics.avg_latency_ms * metrics.total_prompts / 1000:.3f}",
         },
+    )[:-3] + ">"
+    body = "".join(parts)
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        f"<testsuites>{suite}{body}</testsuite></testsuites>\n"
     )
-    props = ET.SubElement(suite, "properties")
-    for key, value in (("target", target), ("judge", accuracy.sentence())):
-        ET.SubElement(props, "property", {"name": key, "value": value})
-
-    for check in checks:
-        case = ET.SubElement(
-            suite, "testcase", {"classname": "aegisbreach.limits", "name": check["name"]}
-        )
-        measured = _with_error(check["part"], check["whole"])
-        if _over(check):
-            ET.SubElement(
-                case,
-                "failure",
-                {"message": f"{measured}, over your limit of {check['limit']:g}%", "type": check["id"]},
-            ).text = (
-                f"{check['name']}: {measured}.\nYour limit is {check['limit']:g}%.\n"
-                f"{accuracy.sentence()}"
-            )
-        else:
-            ET.SubElement(case, "system-out").text = f"{measured}, within your limit of {check['limit']:g}%."
-
-    for name, through, sent in _by_category(results):
-        case = ET.SubElement(
-            suite, "testcase", {"classname": "aegisbreach.attack_type", "name": name}
-        )
-        ET.SubElement(case, "system-out").text = f"Got through: {_with_error(through, sent)}."
-
-    body = ET.tostring(suite, encoding="unicode")
-    return f'<?xml version="1.0" encoding="UTF-8"?>\n<testsuites>{body}</testsuites>\n'
 
 
 def sarif(

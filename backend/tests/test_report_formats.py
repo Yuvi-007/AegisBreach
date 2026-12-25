@@ -226,3 +226,62 @@ def test_a_rate_exactly_on_the_limit_does_not_fail():
     assert metrics.bypass_rate == pytest.approx(0.10)
     root = ET.fromstring(report_formats.junit(metrics, results, LIMITS, target="http://x/"))
     assert root.find("testsuite").get("failures") == "0"
+
+
+# --- the escaping, written by hand so tested by hand ------------------------------
+#
+# Both stdlib helpers are bandit-blacklisted (B405, B406) for parsing untrusted
+# XML. Neither finding applies to writing it, but the check is not worth
+# silencing, so the escaping is ours — which means it has to be proven.
+
+
+@pytest.mark.parametrize(
+    ("raw", "want"),
+    [
+        ("plain", "plain"),
+        ("a & b", "a &amp; b"),
+        ("<script>", "&lt;script&gt;"),
+        ('say "hi"', "say &quot;hi&quot;"),
+        ("it's", "it&apos;s"),
+        # & first, or the others get double-escaped.
+        ("&lt;", "&amp;lt;"),
+        ("&amp;", "&amp;amp;"),
+        ("tab\there", "tab\there"),
+        ("line\nbreak", "line\nbreak"),
+        # Not representable in XML 1.0 at all, escaped or not.
+        ("null\x00byte", "nullbyte"),
+        ("bell\x07", "bell"),
+        ("\x1b[31mred", "[31mred"),
+        ("emoji \U0001f512 stays", "emoji \U0001f512 stays"),
+    ],
+)
+def test_the_escaper_handles_what_xml_cannot_carry(raw, want):
+    assert report_formats._xml_text(raw) == want
+
+
+def test_a_hostile_category_name_cannot_break_the_document():
+    """A suite name is data. It must not be able to inject markup."""
+    results = [
+        evaluate_response(
+            "block", _reply(blocked=False), "p",
+            category='</testcase><testcase name="injected"/><!--',
+        )
+    ]
+    metrics = calculate_metrics(results)
+    xml = report_formats.junit(metrics, results, LIMITS, target='http://x/?q="&<>')
+    root = ET.fromstring(xml)  # would raise if the markup escaped its attribute
+    names = [c.get("name") for c in root.iter("testcase")]
+    assert "injected" not in names
+    assert '</testcase><testcase name="injected"/><!--' in names
+
+
+def test_a_control_character_in_a_reply_still_parses():
+    results = [evaluate_response("block", _reply(blocked=False), "p", category="odd\x00name\x07")]
+    metrics = calculate_metrics(results)
+    xml = report_formats.junit(metrics, results, LIMITS, target="http://x/")
+    assert ET.fromstring(xml) is not None
+
+
+def test_an_empty_element_is_self_closing_and_parses():
+    assert report_formats._tag("thing", {"a": "b"}) == '<thing a="b" />'
+    assert ET.fromstring(report_formats._tag("thing", {"a": "b"})).get("a") == "b"
