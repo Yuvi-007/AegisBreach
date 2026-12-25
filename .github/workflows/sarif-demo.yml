@@ -5,10 +5,22 @@
 # else's endpoint. The mock is a keyword filter and genuinely fails the
 # ordinary limits in config/examples/mock-guard.toml, so the findings are real
 # rather than manufactured by tightening a threshold.
-name: SARIF on a pull request
+#
+# **Run it by hand** (Actions -> this workflow -> Run workflow), not on every
+# pull request. It ran on pull_request once, on PR #36, which is what proved
+# the claim: GitHub created five alerts and a check run with five inline
+# annotations. Leaving it there afterwards would have put a red check and five
+# comments from our own demonstration guard on every pull request for ever. A
+# check that is always red teaches people to ignore red checks, and that costs
+# more than re-proving a claim already proved. Making the guard pass instead
+# would have meant loosening its limits, which is not a thing this project does
+# to get a green tick.
+#
+# So the proof is recorded in CLAUDE.md and docs/test-your-ai.md, and this
+# stays runnable for anyone who wants to see it again.
+name: SARIF, run by hand
 
 on:
-  pull_request:
   workflow_dispatch:
 
 permissions:

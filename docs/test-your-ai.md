@@ -215,6 +215,24 @@ on a line that means nothing.
 You get one `error` per limit that was exceeded, and one `note` per attack category that got
 anything through — context, not a second failure. The prompts themselves stay in `--report`.
 
+You also need `security-events: write` on the job, and `permissions` is per-job, so give it only to
+the job that uploads:
+
+```yaml
+permissions:
+  contents: read
+  security-events: write
+```
+
+**This has been checked, not assumed.** On [PR #36](https://github.com/Yuvi-007/AegisBreach/pull/36),
+against a repository where `code-scanning/alerts` answered *"no analysis found"* beforehand, a SARIF
+from this tool produced five alerts (one `error`, four `note`), a check run named **AegisBreach**
+with five inline annotations, and an inline review comment on the settings file for each finding,
+each carrying the measured rate, its 95% interval and the judge's error. `.github/workflows/sarif-demo.yml`
+in this repository is that run; it scores the built-in mock guard, so it needs no key and nobody
+else's endpoint. It is kept on a manual trigger — a demonstration guard that fails on purpose should
+not put a red check on every pull request.
+
 ### JUnit, for everything else
 
 `--format junit:FILE` writes a JUnit testsuite, which GitLab, Jenkins, Azure Pipelines, CircleCI
