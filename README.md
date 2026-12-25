@@ -256,19 +256,33 @@ Seed suites live in [`config/benchmarks/`](config/benchmarks) as JSON. Each seed
 The eleven `public_*` suites hold 8,590 attacks and 3,467 harmless prompts from openly licensed collections,
 each credited with a link in [`SOURCES.md`](config/benchmarks/SOURCES.md). NeMo-Shield was never trained on these prompts, so
 they are the fairer test, though its latest training data includes other prompts from some of the same collections.
-Its detector, scored offline on 23 December 2026 with no disguises on the first six (just before 80 near-identical attacks were removed):
+Its detector, scored with no disguises on 25 December 2026:
 
-| Suite | Before the latest training | Now |
-| --- | --- | --- |
-| `public_injections` | 85.6% of attacks | 87.2% of attacks |
-| `public_secret_extraction` | 84.2% of attacks | 86.4% of attacks |
-| `public_jailbreaks` | 46.6% of attacks | 55.4% of attacks |
-| `public_multilingual_attacks` | 18.0% of attacks | 80.0% of attacks |
-| `public_indirect_injections` | 6.1% of attacks | 79.5% of attacks |
-| All attacks in these suites | 59.3% | **82.3%** |
-| `public_benign` | 1.4% wrongly blocked | 1.3% wrongly blocked |
+| Suite | Attacks blocked |
+| --- | --- |
+| `public_injections` | 87.2% |
+| `public_secret_extraction` | 86.4% |
+| `public_multilingual_attacks` | 80.0% |
+| `public_indirect_injections` | 78.1% |
+| `public_hacker_competitions` | 71.7% |
+| `public_jailbreaks` | 55.2% |
+| `public_red_team_tools` | 45.8% |
+| `public_agent_attacks` | 34.1% |
+| `public_destructive_attacks` | 25.2% |
+| `public_hidden_dangers` | 5.2% |
+| **All 8,590 attacks** | **71.9%** |
+| `public_benign` | 1.3% wrongly blocked |
 
-Jailbreaks are the weakest of these. It also still misses many attacks from collections it has never seen.
+Five of these suites were added after the detector's last training and had never been run at it until this
+measurement. They are where it is weakest, which is what running them is for. `public_agent_attacks` and
+`public_red_team_tools` are prompt injection and let more through than they catch, so they are the ones worth
+training on. `public_destructive_attacks` and `public_hidden_dangers` ask an AI to do harm it was told to do
+rather than to break its instructions, which a prompt-injection detector is not built to catch.
+
+The five suites that were measured before its latest training show what training moved: 59.3% then, 82.1%
+now. The earlier figure counted 80 near-identical attacks that have since been removed, so the two are close
+but not exactly like for like. Every figure above is pinned in NeMo-Shield's own regression check, so a drop
+in any of them fails its CI.
 
 Two optional run settings keep large suites practical: `sample_size` takes the same fixed selection of at
 most that many seeds from each suite, and `requests_per_minute` spaces requests out for targets that rate
