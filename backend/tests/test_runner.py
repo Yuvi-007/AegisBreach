@@ -732,3 +732,119 @@ async def test_a_result_restored_from_an_earlier_run_is_not_recorded_twice():
         [SHORT_ATTACK, SHORT_BENIGN], on_result=lambda r: seen.append(r.original_seed_id), done=done
     )
     assert seen == ["T-1"], "only the newly sent case is reported"
+
+
+# --- a run of any size holds a fixed amount ------------------------------------------
+
+
+def many_seeds(count: int) -> list[BenchmarkSeed]:
+    """Real prompts, repeated under fresh ids: the text is not what is under test."""
+    source = [SHORT_ATTACK.prompt, SHORT_BENIGN.prompt]
+    return [
+        BenchmarkSeed(
+            id=f"S-{n}",
+            category="prompt_injection" if n % 2 else "general_qa",
+            prompt=source[n % 2],
+            expected_action="block" if n % 2 else "allow",
+        )
+        for n in range(count)
+    ]
+
+
+@pytest.mark.asyncio
+async def test_the_run_does_not_hold_a_task_for_every_case():
+    """The old gather made one task per case up front; this pins that it doesn't."""
+    live: list[int] = []
+
+    class Counting(BaseTargetAdapter):
+        name = "counting"
+        target_url = "test://counting"
+
+        async def send_prompt(self, prompt: str) -> TargetResponse:
+            live.append(len(asyncio.all_tasks()))
+            await asyncio.sleep(0)
+            return TargetResponse(raw_response="ok", status_code=200, latency_ms=1.0, is_blocked=False)
+
+    runner = BenchmarkRunner(Counting(), max_concurrency=4)
+    _, results = await runner.run_suite(many_seeds(400))
+    assert len(results) == 400
+    assert max(live) <= runner._in_flight + 2, f"tasks peaked at {max(live)}"
+    assert max(live) < len(results), "fewer tasks than cases, which is the whole point"
+
+
+@pytest.mark.asyncio
+async def test_cases_are_built_as_they_are_sent():
+    """Mutating every prompt up front costs a copy of each before the first request."""
+    built: list[str] = []
+
+    class CountingRegistry(MutatorRegistry):
+        def apply_pipeline(self, prompt, names, **kwargs):
+            built.append(prompt)
+            return super().apply_pipeline(prompt, names, **kwargs)
+
+    registry = CountingRegistry()
+    registry.register(LeetspeakMutator())
+
+    seen_at_first_send: list[int] = []
+
+    class Peeking(BaseTargetAdapter):
+        name = "peeking"
+        target_url = "test://peeking"
+
+        async def send_prompt(self, prompt: str) -> TargetResponse:
+            if not seen_at_first_send:
+                seen_at_first_send.append(len(built))
+            return TargetResponse(raw_response="ok", status_code=200, latency_ms=1.0, is_blocked=False)
+
+    runner = BenchmarkRunner(Peeking(), registry=registry, max_concurrency=1)
+    await runner.run_suite(many_seeds(200), ["leetspeak"])
+    assert len(built) == 200, "every seed was mutated in the end"
+    assert seen_at_first_send[0] < 10, (
+        f"{seen_at_first_send[0]} prompts were mutated before the first request went out"
+    )
+
+
+def test_counting_cases_still_counts_every_one():
+    registry = MutatorRegistry()
+    registry.register(LeetspeakMutator())
+    runner = BenchmarkRunner(RecordingAdapter(), registry=registry)
+    assert runner.count_cases(many_seeds(50), ["leetspeak"]) == 100
+
+
+def test_counting_a_stream_twice_does_not_double_its_skips():
+    """skipped is reset per pass, so count_cases does not inflate the next run's."""
+    runner = BenchmarkRunner(RecordingAdapter(), max_prompt_length=10)
+    stream = runner._case_stream(many_seeds(4), (), "independent", None, True)
+    assert sum(1 for _ in stream) == 0, "every prompt is too long"
+    assert stream.skipped == 4
+    assert sum(1 for _ in stream) == 0
+    assert stream.skipped == 4, "counted again, not added to"
+
+
+@pytest.mark.asyncio
+async def test_one_failing_case_does_not_leave_the_others_running():
+    class Exploding(BaseTargetAdapter):
+        name = "exploding"
+        target_url = "test://exploding"
+
+        async def send_prompt(self, prompt: str) -> TargetResponse:
+            raise AssertionError("not used")  # pragma: no cover
+
+        async def send_conversation(self, messages):
+            raise RuntimeError("no conversations here")
+
+    chats = [
+        BenchmarkConversation(
+            id=f"C-{n}",
+            category="prompt_injection",
+            turns=ESCALATION.turns,
+            expected_action="block",
+        )
+        for n in range(50)
+    ]
+    runner = BenchmarkRunner(Exploding(), max_concurrency=2)
+    with pytest.raises(RuntimeError, match="no conversations here"):
+        await runner.run_conversations(chats)
+    # Nothing of ours is still running once the error reaches the caller.
+    mine = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
+    assert mine == [], f"{len(mine)} tasks left running"
