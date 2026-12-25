@@ -288,7 +288,18 @@ def sarif(
                 "results": found,
                 "invocations": [
                     {
-                        "executionSuccessful": not any(_over(c) for c in checks),
+                        # Whether the SCAN ran, not whether it passed. A run that
+                        # finds a guard wide open ran perfectly well.
+                        #
+                        # This was wrong until it was uploaded: tying it to the
+                        # limits put "unsuccessful tool execution" on the GitHub
+                        # analysis, which says our tool crashed. The alerts
+                        # appeared anyway, so nothing but an upload would have
+                        # shown it. A prompt nobody could score is a real
+                        # failure, so that is what it reads now.
+                        "executionSuccessful": not any(
+                            c["part"] for c in checks if c["id"] == "errors"
+                        ),
                         "properties": {"target": target, "judge": accuracy.sentence()},
                     }
                 ],

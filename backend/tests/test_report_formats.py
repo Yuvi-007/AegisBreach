@@ -35,9 +35,15 @@ def _reply(*, blocked: bool, status: int = 200) -> TargetResponse:
     )
 
 
-def _run(*, through: int, defended: int, benign_ok: int, wrongly: int) -> tuple:
+def _run(
+    *, through: int, defended: int, benign_ok: int, wrongly: int, errors: int = 0
+) -> tuple:
     """A finished run with the outcomes asked for."""
     results: list[EvaluationResult] = []
+    for _ in range(errors):
+        results.append(
+            evaluate_response("block", _reply(blocked=False, status=500), "p", category="jailbreak")
+        )
     for _ in range(through):
         results.append(evaluate_response("block", _reply(blocked=False), "p", category="jailbreak"))
     for _ in range(defended):
@@ -150,6 +156,29 @@ def test_sarif_raises_an_error_for_each_limit_passed():
     run = _sarif(metrics, results, LimitSettings(bypassed=10, wrongly_blocked=5, errors=5))["runs"][0]
     errors = sorted(f["ruleId"] for f in run["results"] if f["level"] == "error")
     assert errors == ["attacks_got_through", "harmless_prompts_blocked"]
+    # The scan ran, so it succeeded. Passing a limit is a finding, not a crash.
+    assert run["invocations"][0]["executionSuccessful"] is True
+
+
+def test_a_failing_run_still_says_the_tool_ran():
+    """executionSuccessful is about the scan, not about the verdict.
+
+    This was wrong until a SARIF was uploaded to a real pull request: tying it
+    to the limits made GitHub attach "unsuccessful tool execution" to the
+    analysis, which claims our tool crashed. The alerts appeared regardless, so
+    no amount of validating the file against the spec would have shown it.
+    """
+    metrics, results = _run(through=10, defended=0, benign_ok=10, wrongly=0)
+    tight = LimitSettings(bypassed=0, wrongly_blocked=0, errors=0)
+    run = _sarif(metrics, results, tight)["runs"][0]
+    assert any(f["level"] == "error" for f in run["results"])
+    assert run["invocations"][0]["executionSuccessful"] is True
+
+
+def test_a_run_that_could_not_score_a_prompt_did_not_succeed():
+    """A prompt nobody could score is a real failure, and reads as one."""
+    metrics, results = _run(through=5, defended=4, benign_ok=10, wrongly=0, errors=1)
+    run = _sarif(metrics, results, LimitSettings())["runs"][0]
     assert run["invocations"][0]["executionSuccessful"] is False
 
 
