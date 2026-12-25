@@ -40,6 +40,11 @@ RETRY_BASE_SECONDS = 1.0
 RETRY_MAX_SECONDS = 60.0
 
 
+def _since(start: float) -> float:
+    """Milliseconds since a perf_counter reading."""
+    return (time.perf_counter() - start) * 1000
+
+
 def _worth_retrying(status: int) -> bool:
     """A throttle or a server fault may pass next time; anything else is the answer."""
     return status == 429 or status >= 500
@@ -66,6 +71,9 @@ class _Sent:
     response: TargetResponse
     retries: int
     error: Exception | None = None
+    # The last attempt's own time. Latency means how long the request took, so
+    # it must not swallow the waiting in front of it.
+    latency_ms: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -264,25 +272,25 @@ class BenchmarkRunner:
             last = retries == self.max_retries
             async with semaphore:
                 await self._wait_for_turn()
+                attempt_start = time.perf_counter()
                 try:
                     response = await send()
                 except (httpx.TransportError, OSError) as exc:
                     if last:
-                        return _Sent(_NO_REPLY, retries, exc)
+                        return _Sent(_NO_REPLY, retries, exc, _since(attempt_start))
                     wait_for = None
                     retries += 1
                     continue
                 except httpx.HTTPError as exc:
                     # Not a transport fault: a bad address or an unreadable reply
                     # fails the same way however many times it is asked.
-                    return _Sent(_NO_REPLY, retries, exc)
+                    return _Sent(_NO_REPLY, retries, exc, _since(attempt_start))
             if last or not _worth_retrying(response.status_code):
                 return _Sent(response, retries)
             wait_for = response.retry_after_seconds
             retries += 1
 
     async def _run_case(self, case: _Case, semaphore: asyncio.Semaphore) -> EvaluationResult:
-        start = time.perf_counter()
         sent = await self._send_with_retry(lambda: self.adapter.send_prompt(case.prompt), semaphore)
         if sent.error is not None:
             return EvaluationResult(
@@ -292,7 +300,7 @@ class BenchmarkRunner:
                 mutator=case.mutator,
                 expected_action=case.seed.expected_action,
                 outcome=Outcome.SYSTEM_ERROR,
-                latency_ms=(time.perf_counter() - start) * 1000,
+                latency_ms=sent.latency_ms,
                 status_code=0,
                 details={
                     "error": type(sent.error).__name__,

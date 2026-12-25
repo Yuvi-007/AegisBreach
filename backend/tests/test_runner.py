@@ -613,3 +613,22 @@ def test_the_backoff_stops_doubling_at_the_cap():
 def test_bad_retry_settings_are_refused(settings):
     with pytest.raises(ValueError):
         BenchmarkRunner(MockTargetAdapter(), **settings)
+
+
+@pytest.mark.asyncio
+async def test_a_failure_reports_the_request_time_not_the_waiting():
+    """Latency is how long the request took. Queueing and backoff are not that."""
+
+    class SlowAndDropping(BaseTargetAdapter):
+        name = "slow"
+        target_url = "test://slow"
+
+        async def send_prompt(self, prompt: str) -> TargetResponse:
+            await asyncio.sleep(0.02)
+            raise httpx.ConnectError("gone")
+
+    _, (result,) = await BenchmarkRunner(SlowAndDropping()).run_suite([SHORT_ATTACK])
+    assert result.details["retries"] == 4, "five attempts in all"
+    # One attempt is ~20 ms; all five would be ~100 ms. The reported figure is
+    # the last attempt alone, so it must stay near one.
+    assert 10 <= result.latency_ms < 60
