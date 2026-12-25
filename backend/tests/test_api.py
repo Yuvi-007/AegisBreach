@@ -710,6 +710,37 @@ async def test_failed_run_is_recorded_not_raised(client, monkeypatch):
     run = await wait_for_run(client, response.json()["run_id"])
     assert run["status"] == "FAILED"
     assert run["error"] == "RuntimeError: target adapter bug"
+    assert run["completed_at"] is not None
+    # The runner no longer lets one adapter error end a run, so every prompt is
+    # sent and every one fails. The run is still FAILED, because nothing was
+    # measured, but the evidence is kept now instead of thrown away.
+    assert run["metrics"]["error_rate"] == 1.0
+    assert len(run["results"]) == run["metrics"]["total_prompts"]
+    assert {r["outcome"] for r in run["results"]} == {"SYSTEM_ERROR"}
+    assert {r["details"]["error"] for r in run["results"]} == {"RuntimeError"}
+
+
+@pytest.mark.asyncio
+async def test_a_target_that_cannot_take_prompts_fails_the_run(client, monkeypatch):
+    """Some errors still end a run, and the server has to survive those too.
+
+    An adapter that cannot do the job at all would fail every prompt the same
+    way, so the runner lets it through rather than recording it ten thousand
+    times. The background job records it instead of crashing the server.
+    """
+
+    class CannotTakePrompts(BaseTargetAdapter):
+        name = "cannot"
+        target_url = "test://"
+
+        async def send_prompt(self, prompt: str) -> TargetResponse:
+            raise NotImplementedError("this target takes no prompts")
+
+    monkeypatch.setattr(bench_endpoints, "build_adapter", lambda *_: CannotTakePrompts())
+    response = await client.post(f"{API}/run", json=MOCK_RUN)
+    run = await wait_for_run(client, response.json()["run_id"])
+    assert run["status"] == "FAILED"
+    assert run["error"] == "NotImplementedError: this target takes no prompts"
     assert run["metrics"] is None
     assert run["results"] == []
     assert run["completed_at"] is not None
