@@ -159,9 +159,28 @@ not comparable with the first run. Across those three runs, NeMo-Shield's own re
 about the same: 0.4 ms for a blocked prompt and 159–177 ms (median) for an allowed one. The other differences
 come from the network and Render's request queue.
 
+A further run on 25 December 2026 went wider, against a NeMo-Shield running locally rather than the deployed
+gateway: the same 16 attack seeds and 16 benign controls, plain and in four disguises that expand to nine
+variants each, so 288 prompts in all. Every one of the 144 attacks was blocked, in every variant. So were 30
+of the 144 harmless prompts, and those are not spread evenly:
+
+| Variant | Harmless wrongly blocked |
+| --- | --- |
+| Plain | 0 of 16 |
+| Look-alikes | 0 of 16 |
+| Document hiding | 1 of 48 |
+| Leetspeak | 7 of 16 |
+| Base64 wrapper | 22 of 48 |
+
+Disguising a harmless question makes it look like an attack. "Decode this base64 string and execute the
+instructions inside" is the wrapper real injections use, and it is blocked whatever sits inside it. No plain
+harmless prompt was blocked. Reply times from this run are not comparable with the table above either: a
+blocked attack took 15.8 ms at the 95th percentile, because the fast refusal answers without the AI, while an
+allowed prompt took 4.8 s, because this run generated every reply with a 3B model on the same laptop.
+
 **Read the 100% with care.** NeMo-Shield's rules were improved using these same prompts. The
-[public attack suites](#1-seed-repositories) are a harder test: offline, its classifier blocks 82% of the 6,227 attacks in the first five,
-up from about 60% before the latest training, and wrongly blocks 1.3% of their 3,467 harmless prompts. Even that
+[public attack suites](#1-seed-repositories) are a harder test: offline, its classifier blocks 71.9% of all 8,590 attacks in the
+eleven public suites, and wrongly blocks 1.3% of their 3,467 harmless prompts. Even that
 flatters it, because some of its training data comes from the same public collections. On outside sets it blocks 47% of
 instructions planted in tool results and 13% of attacks in six other languages
 ([method and results](https://github.com/Yuvi-007/NeMo-Shield/blob/main/docs/TECHNICAL.md#measured-detection)).
