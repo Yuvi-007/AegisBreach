@@ -84,7 +84,7 @@ puts the result straight on the pull request page.
 ### Three lines in your own workflow
 
 ```yaml
-      - uses: Yuvi-007/AegisBreach@v0.2.1
+      - uses: Yuvi-007/AegisBreach@v0.3.0
         with:
           settings: aegisbreach.toml
 ```
@@ -93,7 +93,7 @@ That installs the tool, attacks your guard and fails the build when more gets th
 baseline and it fails on a **regression** too — a guard that got worse while staying inside its limits:
 
 ```yaml
-      - uses: Yuvi-007/AegisBreach@v0.2.1
+      - uses: Yuvi-007/AegisBreach@v0.3.0
         with:
           settings: aegisbreach.toml
           baseline: aegisbreach-baseline.json   # from `aegisbreach baseline save`

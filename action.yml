@@ -3,7 +3,7 @@
 #
 # Three lines in your own workflow:
 #
-#     - uses: Yuvi-007/AegisBreach@v0.2.1
+#     - uses: Yuvi-007/AegisBreach@v0.3.0
 #       with:
 #         settings: aegisbreach.toml
 #
@@ -81,7 +81,7 @@ runs:
       with:
         python-version: ${{ inputs.python-version }}
 
-    # From the action's own checkout, so `uses: ...@v0.2.1` runs exactly that
+    # From the action's own checkout, so `uses: ...@v0.3.0` runs exactly that
     # code. Installing from PyPI instead would let the action and the tool drift
     # apart, and a tool that reports a number must not be vague about which
     # version produced it.
