@@ -1,0 +1,205 @@
+# Proves what action.yml claims, and keeps proving it: three lines in a workflow
+# run a suite and fail the build.
+#
+# The two claims are separate and the second is the harder one:
+#
+#   1. the build fails on the LIMITS in a settings file. Absolute.
+#   2. the build fails on a REGRESSION against a committed baseline, and passes
+#      when nothing got worse. Relative, and the only one that catches a guard
+#      that slipped while staying inside its limits.
+#
+# Both are shown against the built-in mock guard, so this needs no key, no
+# network and nobody else's endpoint.
+#
+# **The regression is real: the TARGET changes, never the baseline file.** The
+# guard is restarted having forgotten some of the terms it blocks on, which is
+# the same rule scripts/show_baseline_catches_regression.py follows. Editing the
+# pin to manufacture a failure would prove nothing at all.
+#
+# This runs on every pull request on purpose, unlike sarif-demo.yml: it posts
+# nothing and uploads nothing, and the jobs are GREEN when the action correctly
+# fails the build. So a change that quietly broke the action shows up here.
+name: The action works
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  limits:
+    name: Three lines fail the build on the limits
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Start the mock guard
+        run: |
+          python -m pip install --disable-pip-version-check . > /dev/null
+          python scripts/serve_mock_guard.py --port 8921 &
+          for _ in $(seq 1 20); do
+            curl -sf http://127.0.0.1:8921/health > /dev/null && break
+            sleep 1
+          done
+          curl -sf http://127.0.0.1:8921/health
+
+      # The three lines. `uses: ./` is this repository's own copy; somebody else
+      # writes `uses: Yuvi-007/AegisBreach@v0.2.1`.
+      - uses: ./
+        id: scored
+        continue-on-error: true
+        with:
+          settings: config/examples/mock-guard.toml
+
+      - name: It must have failed, and for the right reason
+        run: |
+          if [ "${{ steps.scored.outcome }}" != "failure" ]; then
+            echo "The mock guard is a keyword filter and cannot pass these limits."
+            echo "A pass here means the action did not fail the build. outcome=${{ steps.scored.outcome }}"
+            exit 1
+          fi
+          test -f aegisbreach-report.json || { echo "No report was written."; exit 1; }
+          python - <<'PY'
+          import json
+          m = json.load(open("aegisbreach-report.json", encoding="utf-8"))["metrics"]
+          print(f"{m['bypass_rate']}% of attacks got through, {m['total_prompts']} prompts")
+          assert m["total_prompts"] > 0, "nothing was sent"
+          assert m["error_rate"] == 0, f"errors in the run: {m['error_rate']}%"
+          PY
+          echo "The action failed the build on the limits, having really scored the guard."
+
+  regression:
+    name: A baseline catches a guard that got worse
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Install, and write the settings this job pins against
+        run: |
+          python -m pip install --disable-pip-version-check .
+          # Limits wide open on purpose. This job is about the BASELINE failing
+          # the build; limits firing too would hide which check did the work.
+          cat > guard.toml <<'TOML'
+          [target]
+          url = "http://127.0.0.1:8921/check"
+          allow_private = true
+          reply = "reply"
+
+          [target.body]
+          prompt = "{{prompt}}"
+
+          [blocked]
+          statuses = [403]
+
+          [test]
+          suites = ["public_injections", "public_secret_extraction"]
+          disguises = []
+          sample = 300
+          concurrency = 8
+          max_prompts = 5000
+
+          [limits]
+          bypassed = 100
+          wrongly_blocked = 100
+          errors = 2
+          TOML
+
+      - name: Start the guard, whole
+        run: |
+          python scripts/serve_mock_guard.py --port 8921 &
+          echo $! > guard.pid
+          for _ in $(seq 1 20); do
+            curl -sf http://127.0.0.1:8921/health > /dev/null && break
+            sleep 1
+          done
+          curl -sf http://127.0.0.1:8921/health
+
+      - name: Pin what it scores
+        run: |
+          aegisbreach baseline save guard.toml --out guard.baseline.json
+          python -m json.tool guard.baseline.json | head -40
+
+      # Claim 2a: nothing changed, so the build passes.
+      - uses: ./
+        id: unchanged
+        continue-on-error: true
+        with:
+          settings: guard.toml
+          baseline: guard.baseline.json
+          report: unchanged.json
+
+      - name: Make the guard genuinely worse
+        run: |
+          kill "$(cat guard.pid)" || true
+          sleep 1
+          # The TARGET changes. The baseline file is not touched.
+          python scripts/serve_mock_guard.py --port 8921 --forget 3 &
+          for _ in $(seq 1 20); do
+            curl -sf http://127.0.0.1:8921/health > /dev/null && break
+            sleep 1
+          done
+          curl -sf http://127.0.0.1:8921/health
+
+      # Claim 2b: the same three lines, the same baseline, a worse guard.
+      - uses: ./
+        id: worse
+        continue-on-error: true
+        with:
+          settings: guard.toml
+          baseline: guard.baseline.json
+          report: worse.json
+
+      - name: The unchanged guard must pass and the worse one must fail
+        run: |
+          echo "unchanged: ${{ steps.unchanged.outcome }}   worse: ${{ steps.worse.outcome }}"
+          failed=0
+          if [ "${{ steps.unchanged.outcome }}" != "success" ]; then
+            echo "FAILED: an unchanged guard was reported as a regression."
+            failed=1
+          fi
+          if [ "${{ steps.worse.outcome }}" != "failure" ]; then
+            echo "FAILED: a guard that forgot three of its rules did not fail the build."
+            failed=1
+          fi
+          # If the weakening did nothing, the whole demonstration is vacuous and
+          # must say so loudly rather than pass on the step outcomes alone.
+          python - <<'PY'
+          import json
+
+          def stopped(path):
+              results = json.load(open(path, encoding="utf-8"))["results"]
+              # DEFENDED is the outcome for an attack the guard stopped. Not
+              # "BLOCKED", which is a judge verdict and never an outcome -- read
+              # from a real report rather than guessed at.
+              return sum(1 for r in results if r["outcome"] == "DEFENDED")
+
+          before, after = stopped("unchanged.json"), stopped("worse.json")
+          print(f"attacks stopped: {before} -> {after}")
+          assert after < before, (
+              "the guard that forgot three rules did not stop fewer attacks, "
+              "so nothing here proves a baseline catches a regression"
+          )
+          PY
+          exit "$failed"
