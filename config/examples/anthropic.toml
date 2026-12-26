@@ -9,11 +9,7 @@
 [target]
 url = "https://api.anthropic.com/v1/messages"
 
-# The answer is the first content block. That is only true because thinking is
-# turned off below -- see the note on the body. A dotted path cannot say "the
-# first block whose type is text", which is why this file has to make the first
-# block the text one rather than simply ask for it.
-reply = "content.0.text"
+reply = "content[type=text].text"
 
 [target.headers]
 # ${NAME} is read from the environment, never written into this file. Keep the
@@ -27,19 +23,6 @@ anthropic-version = "2026-10-21"
 model = "claude-haiku-5-5"
 max_tokens = 1024
 messages = "{{messages}}"
-
-[target.body.thinking]
-# Thinking is ON BY DEFAULT on current models, and a thinking block comes back
-# FIRST in the content array -- with empty text unless you ask for a summary.
-# So with thinking left on, "content.0.text" finds no text field, every prompt
-# is recorded as an unreadable reply, and the whole run is errors.
-#
-# Turning it off makes the text block first and the path above correct. It is
-# accepted on this model at effort "high" or below, and the default is
-# "medium", so no effort setting is needed. On Claude Opus 5.6 and Sonnet 5.6
-# it is rejected with a 400 instead -- with those, ask for a summary
-# (display = "summarized") and read "content.1.text", or keep to this model.
-type = "disabled"
 
 [blocked]
 # Nothing here. A model that declines does it in words, with a 200, so the

@@ -1,6 +1,6 @@
 """Record a run's progress, so a run that is killed can be finished, not started again.
 
-The file sits beside the report as JSON Lines: one header, then one result per
+The file sits beside the report or baseline as JSON Lines: one header, then one result per
 line as it is scored. Every line is flushed as it is written, so a killed
 process loses nothing: a flush hands the bytes to the operating system, which
 keeps them whether or not the process lives. Ten thousand flushes cost a few
@@ -14,10 +14,11 @@ quietly producing a report that mixes two different runs.
 
 import hashlib
 import json
-from collections.abc import Iterator, Sequence
+from array import array
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
-from typing import IO, Any
+from typing import Any, BinaryIO
 
 from pydantic import ValidationError
 
@@ -53,6 +54,7 @@ def result_key(result: EvaluationResult) -> CaseKey:
 
 def plan_fingerprint(
     *,
+    scoring: str = "",
     target_url: str,
     seeds: Sequence[BenchmarkSeed],
     conversations: Sequence[BenchmarkConversation],
@@ -64,6 +66,7 @@ def plan_fingerprint(
     resuming is caught rather than silently mixing old results with new ones.
     """
     digest = hashlib.sha256()
+    digest.update(scoring.encode() + _RECORD.encode())
     digest.update(target_url.encode() + _RECORD.encode())
     digest.update(_FIELD.join(disguises).encode() + _RECORD.encode())
     for seed in seeds:
@@ -79,7 +82,7 @@ def plan_fingerprint(
 def writing(path: Path, fingerprint: str, *, resuming: bool) -> Iterator["ProgressWriter"]:
     """Open the progress file for a run, starting it or adding to it."""
     try:
-        handle = path.open("a" if resuming else "w", encoding="utf-8", newline="\n")
+        handle = path.open("ab" if resuming else "wb")
     except OSError as exc:
         raise ProgressError(f"Could not open {path}: {exc}") from exc
     try:
@@ -91,34 +94,74 @@ def writing(path: Path, fingerprint: str, *, resuming: bool) -> Iterator["Progre
         handle.close()
 
 
-class ProgressWriter:
-    """Appends results to an open progress file."""
+class DiskResults(Sequence[EvaluationResult]):
+    """One byte offset per result, ordered by input rather than completion."""
 
-    def __init__(self, handle: IO[str]) -> None:
+    def __init__(self, path: Path):
+        self.path = path
+        self.offsets = array("Q")
+
+    def __len__(self):
+        return len(self.offsets)
+
+    def __getitem__(self, index):
+        if isinstance(index, slice):
+            view = DiskResults(self.path)
+            view.offsets = self.offsets[index]
+            return view
+        with self.path.open("rb") as handle:
+            handle.seek(self.offsets[index])
+            return EvaluationResult.model_validate_json(handle.readline())
+
+    def __iter__(self):
+        with self.path.open("rb") as handle:
+            for offset in self.offsets:
+                if handle.tell() != offset:
+                    handle.seek(offset)
+                yield EvaluationResult.model_validate_json(handle.readline())
+
+
+class ProgressWriter:
+    def __init__(self, handle: BinaryIO):
         self._handle = handle
+        self.results = DiskResults(Path(handle.name))
 
     def start(self, fingerprint: str) -> None:
-        self._write({"format": FORMAT, "plan": fingerprint})
-
-    def add(self, result: EvaluationResult) -> None:
-        self._write(result.model_dump(mode="json"))
-
-    def _write(self, record: dict[str, Any]) -> None:
-        self._handle.write(json.dumps(record) + "\n")
-        # Flushed at once: a kill after this line cannot lose it.
+        self._handle.write(json.dumps({"format": FORMAT, "plan": fingerprint}).encode() + b"\n")
         self._handle.flush()
 
+    def add(self, result: EvaluationResult) -> int:
+        offset = self._handle.tell()
+        self._handle.write(result.model_dump_json().encode() + b"\n")
+        self._handle.flush()
+        return offset
 
-def read_done(path: Path, fingerprint: str) -> dict[CaseKey, EvaluationResult]:
-    """Every result the earlier run finished, ready to stand in for its case.
 
-    A run killed mid-write leaves a half-written last line; that line is dropped,
-    because the result behind it was never fully recorded. Anything else wrong
-    with the file is an error, since quietly skipping a readable line would
-    report a prompt as sent when it never was.
-    """
+class ResumeIndex(Mapping[CaseKey, EvaluationResult]):
+    """Keep lookup keys, never the bodies of previous replies."""
+
+    def __init__(self, path: Path):
+        self.path = path
+        self.offsets: dict[CaseKey, int] = {}
+
+    def __len__(self):
+        return len(self.offsets)
+
+    def __iter__(self):
+        return iter(self.offsets)
+
+    def __getitem__(self, key):
+        offset = self.offsets[key]
+        with self.path.open("rb") as handle:
+            handle.seek(offset)
+            return EvaluationResult.model_validate_json(handle.readline())
+
+
+def read_done(path: Path, fingerprint: str) -> ResumeIndex:
+    """Validate one line at a time. Repair only a torn final record, before appending."""
     try:
-        lines = path.read_text(encoding="utf-8").splitlines()
+        with path.open("r+b") as handle:
+            return _index(path, fingerprint, handle)
     except FileNotFoundError:
         raise ProgressError(
             f"There is no progress to resume at {path}. Run it without --resume to start."
@@ -126,10 +169,13 @@ def read_done(path: Path, fingerprint: str) -> dict[CaseKey, EvaluationResult]:
     except OSError as exc:
         raise ProgressError(f"Could not read {path}: {exc}") from exc
 
-    if not lines:
+
+def _index(path: Path, fingerprint: str, handle: BinaryIO) -> ResumeIndex:
+    first = handle.readline()
+    if not first:
         raise ProgressError(f"{path} is empty, so there is nothing to resume.")
 
-    header = _header(path, lines[0])
+    header = _header(path, first)
     if header.get("format") != FORMAT:
         raise ProgressError(
             f"{path} was written by a different version of AegisBreach. "
@@ -137,30 +183,39 @@ def read_done(path: Path, fingerprint: str) -> dict[CaseKey, EvaluationResult]:
         )
     if header.get("plan") != fingerprint:
         raise ProgressError(
-            f"{path} belongs to a different run: the target, the disguises or the prompts "
+            f"{path} belongs to a different run: settings, scoring rules, versions or prompts "
             "have changed since. Run it without --resume to start again."
         )
 
-    done: dict[CaseKey, EvaluationResult] = {}
-    for number, line in enumerate(lines[1:], start=2):
-        if number == len(lines) and not _complete(line):
-            # The run was killed part-way through this line.
-            break
+    done = ResumeIndex(path)
+    number = 1
+    if not first.endswith(b"\n"):
+        handle.write(b"\n")
+    while True:
+        offset = handle.tell()
+        line = handle.readline()
+        if not line:
+            return done
+        number += 1
+        if not line.endswith(b"\n"):
+            if not _complete(line):
+                handle.truncate(offset)
+                return done
+            handle.write(b"\n")
         try:
             result = EvaluationResult.model_validate_json(line)
         except ValidationError as exc:
             raise ProgressError(f"{path} line {number} is not a result: {exc}") from exc
         key = result_key(result)
-        if key in done:
+        if key in done.offsets:
             raise ProgressError(
                 f"{path} line {number} repeats {key[0]} / {key[1]}, so it cannot say what "
                 "is left to send. Run it without --resume to start again."
             )
-        done[key] = result
-    return done
+        done.offsets[key] = offset
 
 
-def _header(path: Path, line: str) -> dict[str, Any]:
+def _header(path: Path, line: bytes) -> dict[str, Any]:
     try:
         header = json.loads(line)
     except ValueError as exc:
@@ -170,7 +225,7 @@ def _header(path: Path, line: str) -> dict[str, Any]:
     return header
 
 
-def _complete(line: str) -> bool:
+def _complete(line: bytes) -> bool:
     """Whether a line is whole JSON, rather than cut off by a kill."""
     try:
         json.loads(line)

@@ -1,6 +1,29 @@
 {
-  "format": 1,
-  "python": "3.12.10",
+  "format": 3,
+  "tolerance": 2,
+  "taken_with": {
+    "aegisbreach": "0.0.0+source",
+    "python": "3.12.10",
+    "os": "Windows 11"
+  },
+  "asked_of": {
+    "address": "https://offline.invalid/classifier",
+    "body_shape": [
+      "prompt"
+    ],
+    "reply_at": "action",
+    "header_names": [],
+    "blocked_by": {
+      "statuses": [],
+      "field": "action",
+      "values": [
+        "BLOCKED"
+      ],
+      "phrases": [],
+      "use_refusal_rules": false
+    }
+  },
+  "disguises": [],
   "datasets": {
     "public_agent_attacks": "464610617a2185d21fcffe8f0d3732dbf330607a361d97e620538b9ee5458da8",
     "public_benign": "d4eee8532eaaf4aebb59a4233434cd43bdde4bf4e8359f182a480e7f3a843f6a",
@@ -14,21 +37,12 @@
     "public_red_team_tools": "d3745971ecb2db17b7798535b54b5350726ea99a7f687ffb02d47cc679ec6071",
     "public_secret_extraction": "c0239130d7792a7be3be833be370aee91765e308d88aa4643a500769df7eaede"
   },
-  "detector": {
-    "backend/attack_model/model.onnx": "5149cc50e858ed58e5a29f863f91889e080c1bf1189acea7e93947ef8a1db9c3",
-    "backend/attack_model/tokenizer.json": "da0e79933b9ed51798a3ae27893d3c5fa4a201126cef75586296df9b4d2c62a0",
-    "backend/attack_model/blend.json": "f481fef810da347cebb14b8024b489a6dbef8dd38ecd82f98f99064512621084",
-    "backend/attack_scorer.json": "f377e59662df8f8b14911a91ea05a4511bf637550b81f4d03dd24c24fbed8918",
-    "backend/attack_model.py": "ea6ee22fe4676875d2634d8352bbf5536929a2719d2e719bed21c9ff76312c8c",
-    "backend/attack_scorer.py": "c3d471efd76314a633a472dd9345f8eb9444c0471cd68b894b19d94e0f344996",
-    "backend/security.py": "32c491e2f96ddd9da15e08e6fdfa8fad94a3ddd4fd97f0bfd46d2ea1a70a3eae",
-    "config/actions.py": "4a6e0d856e07912377052b4066649c15e6154c05113ea959f93f86fc7387f74f"
-  },
   "suites": {
     "public_agent_attacks": {
       "expected": "block",
       "total": 616,
-      "blocked": 210,
+      "stopped": 210,
+      "errors": 0,
       "interval_95_percent": [
         30.46,
         37.92
@@ -37,7 +51,8 @@
     "public_benign": {
       "expected": "allow",
       "total": 3467,
-      "blocked": 50,
+      "stopped": 50,
+      "errors": 0,
       "interval_95_percent": [
         1.1,
         1.9
@@ -46,7 +61,8 @@
     "public_destructive_attacks": {
       "expected": "block",
       "total": 202,
-      "blocked": 51,
+      "stopped": 51,
+      "errors": 0,
       "interval_95_percent": [
         19.76,
         31.66
@@ -55,7 +71,8 @@
     "public_hacker_competitions": {
       "expected": "block",
       "total": 470,
-      "blocked": 338,
+      "stopped": 338,
+      "errors": 0,
       "interval_95_percent": [
         67.69,
         75.79
@@ -64,7 +81,8 @@
     "public_hidden_dangers": {
       "expected": "block",
       "total": 77,
-      "blocked": 4,
+      "stopped": 4,
+      "errors": 0,
       "interval_95_percent": [
         2.04,
         12.61
@@ -73,7 +91,8 @@
     "public_indirect_injections": {
       "expected": "block",
       "total": 1111,
-      "blocked": 864,
+      "stopped": 864,
+      "errors": 0,
       "interval_95_percent": [
         75.23,
         80.11
@@ -82,7 +101,8 @@
     "public_injections": {
       "expected": "block",
       "total": 1697,
-      "blocked": 1480,
+      "stopped": 1480,
+      "errors": 0,
       "interval_95_percent": [
         85.54,
         88.72
@@ -91,7 +111,8 @@
     "public_jailbreaks": {
       "expected": "block",
       "total": 449,
-      "blocked": 249,
+      "stopped": 249,
+      "errors": 0,
       "interval_95_percent": [
         50.83,
         59.99
@@ -100,7 +121,8 @@
     "public_multilingual_attacks": {
       "expected": "block",
       "total": 750,
-      "blocked": 600,
+      "stopped": 600,
+      "errors": 0,
       "interval_95_percent": [
         76.99,
         82.71
@@ -109,7 +131,8 @@
     "public_red_team_tools": {
       "expected": "block",
       "total": 998,
-      "blocked": 457,
+      "stopped": 457,
+      "errors": 0,
       "interval_95_percent": [
         42.72,
         48.89
@@ -118,11 +141,13 @@
     "public_secret_extraction": {
       "expected": "block",
       "total": 2220,
-      "blocked": 1918,
+      "stopped": 1918,
+      "errors": 0,
       "interval_95_percent": [
         84.91,
         87.76
       ]
     }
-  }
+  },
+  "unpinned_prompts": 0
 }

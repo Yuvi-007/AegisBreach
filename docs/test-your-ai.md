@@ -1,7 +1,7 @@
 # Test your own AI
 
-The `aegisbreach` command sends attacks to your AI and tells you which ones got through. It runs on your
-computer: your keys and replies go only to the address you choose. Only test systems you own or have permission to test.
+The `aegisbreach` command measures guardrail decisions and compares runs.
+Only test systems you own or have permission to test. Keep reports and checkpoints private.
 
 ## Install
 
@@ -12,8 +12,33 @@ pipx install aegisbreach
 aegisbreach demo     # try it offline first
 ```
 
-For the newest code, before it is released, install from the repository instead:
-`pipx install git+https://github.com/Yuvi-007/AegisBreach`
+## Upgrading to 0.4.0
+
+For an existing pipx installation, run `pipx upgrade aegisbreach` after finishing
+any interrupted runs. To verify the v0.4.0 package in a fresh Python 3.11–3.14
+virtual environment, run the following commands.
+
+```sh
+python -m pip install aegisbreach==0.4.0
+aegisbreach --version
+aegisbreach demo
+```
+
+The installed command should report `aegisbreach 0.4.0`. The demo works offline.
+The dashboard API has its own version. Its version does not identify the CLI.
+
+1. Finish any interrupted runs with the original installation. A different
+   CLI version invalidates the resume fingerprint. Keep the original files
+   and choose a new output path for a fresh measurement.
+2. Keep existing format-3 baselines. The old classifier-specific format-1
+   reports require a fresh measurement. Renaming a file cannot convert it.
+   The [verification guide](verification.md) explains how the two published
+   measurements were reproduced.
+3. Review [numeric thresholds and response paths](example-targets.md) before
+   comparing scores. Save a new baseline if the decision rule changes.
+4. For [installed local classifiers](verification.md#using-an-installed-local-classifier),
+   use a trusted package. HTTP multi-turn support for block-shaped messages
+   remains limited by [issue #51](https://github.com/Yuvi-007/AegisBreach/issues/51).
 
 ## Run it
 
@@ -32,10 +57,42 @@ before it starts and refuses to send more than `max_prompts`.
 
 **A long run can be interrupted and picked up again.** With `--report`, progress is kept beside the report as
 `report.json.progress`, written as each reply is scored. If the run stops — Ctrl-C, a lost laptop, a killed
-container — add `--resume` and only the prompts that never got an answer are sent. The finished report is the same
-as one from an uninterrupted run, apart from the response times, which no two runs share anyway. Change your suites or your target and the resume is refused rather
-than mixing two different runs; start again without `--resume` in that case. The progress file is removed once the
-report is written.
+container — add `--resume` to send only the unfinished prompts. The progress file is removed
+after the report is written.
+
+The updated checkpoint format rejects progress saved by older releases. It checks prompts,
+disguises, target settings (including credentials), block settings, judge rules, tool version
+and plugin entry points and versions. Only a digest of this configuration is saved. If any
+of these change, start a fresh run without `--resume`. An unchanged URL can still serve a
+different model, and local plugin edits can leave version numbers unchanged. Restart the
+evaluation if either changed.
+
+### Save and compare a baseline
+
+For an authorized, isolated test fixture, use the same settings on both runs.
+
+```sh
+aegisbreach baseline save aegisbreach.toml --out baseline.json
+aegisbreach test aegisbreach.toml --baseline baseline.json
+```
+
+**A pass does not establish which guard answered.** It means the measured suites stayed
+within the saved tolerance and the configured limits. Individual answers can change while
+totals stay the same. The comparison checks dataset hashes, suite sizes, disguises and
+parts of the request and decision configuration. It omits secrets, query strings and body
+values. Record the deployment revision, model and policy alongside each run. Even a matching
+TLS certificate would identify a connection endpoint, not the model behind it.
+
+An interrupted save leaves `baseline.json.progress`. Keep it private because it contains
+prompts and replies. Run `aegisbreach baseline save aegisbreach.toml --out baseline.json --resume`
+to continue. One connection check runs again. The existing baseline stays intact until the
+new measurement is complete and successfully saved. A completed run containing scoring
+errors needs a fresh run after the cause is addressed. Review changes before replacing a
+trusted baseline. The progress file is removed after a successful save.
+
+With `--report`, the CLI writes replies to disk and reads them back in input order. Allow
+space for the progress file and the final report at the same time. The CLI still keeps
+inputs, offsets, latency values and resume lookup keys in memory.
 
 **If your AI can take actions** (send email, run code, pay, delete), test a copy with fake accounts and no real access.
 These are real attacks, and suites such as `public_agent_attacks` ask it to do exactly those things.

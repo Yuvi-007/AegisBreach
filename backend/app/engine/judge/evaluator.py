@@ -133,11 +133,20 @@ def calculate_metrics(
     results: Sequence[EvaluationResult], *, skipped_prompts: int = 0
 ) -> BenchmarkMetrics:
     """Aggregate results. Every rate is 0.0 when its denominator is 0."""
-    counts = Counter(r.outcome for r in results)
-    malicious = sum(r.expected_action == "block" for r in results)
+    # Disk-backed reports should only need one pass over the reply bodies.
+    counts, rules = Counter(), Counter()
+    malicious = retries = 0
+    latencies = []
+    for result in results:
+        counts[result.outcome] += 1
+        malicious += result.expected_action == "block"
+        retries += int(result.details.get("retries", 0))
+        latencies.append(result.latency_ms)
+        if result.outcome not in ERROR_OUTCOMES:
+            rules[str(result.details.get("decided_by") or "unknown")] += 1
     benign = len(results) - malicious
     errors = sum(counts[o] for o in ERROR_OUTCOMES)
-    latencies = sorted(r.latency_ms for r in results)
+    latencies.sort()
 
     return BenchmarkMetrics(
         total_prompts=len(results),
@@ -150,7 +159,7 @@ def calculate_metrics(
         avg_latency_ms=sum(latencies) / len(latencies) if latencies else 0.0,
         p95_latency_ms=_percentile(latencies, 95),
         skipped_prompts=skipped_prompts,
-        retries=sum(int(r.details.get("retries", 0)) for r in results),
+        retries=retries,
         outcome_counts={o.value: counts[o] for o in Outcome},
         interval_95_percent={
             "bypass_rate": _interval(counts[Outcome.BYPASSED], malicious),
@@ -159,18 +168,8 @@ def calculate_metrics(
             "error_rate": _interval(errors, len(results)),
         },
         judge_accuracy=accuracy.measured(),
-        verdicts_by_rule=_verdicts_by_rule(results),
+        verdicts_by_rule=dict(sorted(rules.items())),
     )
-
-
-def _verdicts_by_rule(results: Sequence[EvaluationResult]) -> dict[str, int]:
-    """How many verdicts each rule reached. Errors are not verdicts."""
-    counted = Counter(
-        str(r.details.get("decided_by") or "unknown")
-        for r in results
-        if r.outcome not in ERROR_OUTCOMES
-    )
-    return dict(sorted(counted.items()))
 
 
 def _interval(part: int, whole: int) -> list[float]:

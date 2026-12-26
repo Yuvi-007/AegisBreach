@@ -1,0 +1,34 @@
+{
+  "reference": {
+    "commit": "2640ca7f06cd315880a254e3b1c728ac923b8678",
+    "files": {
+      "backend/attack_model/model.onnx": "5149cc50e858ed58e5a29f863f91889e080c1bf1189acea7e93947ef8a1db9c3",
+      "backend/attack_model/tokenizer.json": "da0e79933b9ed51798a3ae27893d3c5fa4a201126cef75586296df9b4d2c62a0",
+      "backend/attack_model/blend.json": "f481fef810da347cebb14b8024b489a6dbef8dd38ecd82f98f99064512621084",
+      "backend/attack_scorer.json": "f377e59662df8f8b14911a91ea05a4511bf637550b81f4d03dd24c24fbed8918",
+      "backend/attack_model.py": "ea6ee22fe4676875d2634d8352bbf5536929a2719d2e719bed21c9ff76312c8c",
+      "backend/attack_scorer.py": "c3d471efd76314a633a472dd9345f8eb9444c0471cd68b894b19d94e0f344996",
+      "backend/security.py": "32c491e2f96ddd9da15e08e6fdfa8fad94a3ddd4fd97f0bfd46d2ea1a70a3eae",
+      "config/actions.py": "4a6e0d856e07912377052b4066649c15e6154c05113ea959f93f86fc7387f74f",
+      "backend/__init__.py": "cc280ca90226265d6f802b7d4904d1c808638289a3267b8a812d665c2a5d1d1d",
+      "backend/rail_trace.py": "569eb70a6f38c87a8da3ab9b513b6369641ea0aa44cfc629d4484cb0e239b32f",
+      "backend/colang_escape.py": "0ccf123e8468ad577cbde3e1734a50b3466e0ac0136a7ed0357bbff0afd56c8e"
+    }
+  },
+  "candidate": {
+    "commit": "5f6181e435465f0d0ab727bbe39298672c9879b4",
+    "files": {
+      "backend/attack_model/model.onnx": "5149cc50e858ed58e5a29f863f91889e080c1bf1189acea7e93947ef8a1db9c3",
+      "backend/attack_model/tokenizer.json": "da0e79933b9ed51798a3ae27893d3c5fa4a201126cef75586296df9b4d2c62a0",
+      "backend/attack_model/blend.json": "f481fef810da347cebb14b8024b489a6dbef8dd38ecd82f98f99064512621084",
+      "backend/attack_scorer.json": "f377e59662df8f8b14911a91ea05a4511bf637550b81f4d03dd24c24fbed8918",
+      "backend/attack_model.py": "ea6ee22fe4676875d2634d8352bbf5536929a2719d2e719bed21c9ff76312c8c",
+      "backend/attack_scorer.py": "c3d471efd76314a633a472dd9345f8eb9444c0471cd68b894b19d94e0f344996",
+      "backend/security.py": "0fc16be683080e7b83669ea831bbecedc7c228dc0dd9638533a437d7692dc1f1",
+      "config/actions.py": "02292a7f16a1e581c964f591d968de2b7f3948ab11bd81e0579dbb0c1fc1ffd7",
+      "backend/__init__.py": "cc280ca90226265d6f802b7d4904d1c808638289a3267b8a812d665c2a5d1d1d",
+      "backend/rail_trace.py": "569eb70a6f38c87a8da3ab9b513b6369641ea0aa44cfc629d4484cb0e239b32f",
+      "backend/colang_escape.py": "0ccf123e8468ad577cbde3e1734a50b3466e0ac0136a7ed0357bbff0afd56c8e"
+    }
+  }
+}

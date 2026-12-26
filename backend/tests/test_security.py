@@ -1,3 +1,4 @@
+import os
 import socket
 
 import httpx
@@ -149,6 +150,7 @@ def test_accepts_public_endpoint(fake_dns):
     assert validate_target_url(PUBLIC_URL) == (True, "Target URL validated successfully")
 
 
+@pytest.mark.skipif(os.getenv("AEGIS_LIVE_TESTS") != "1", reason="Opt-in public DNS check")
 def test_accepts_public_endpoint_live_dns():
     try:
         socket.getaddrinfo("nemo-shield-api.onrender.com", None)

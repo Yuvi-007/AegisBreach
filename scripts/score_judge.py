@@ -71,6 +71,10 @@ def line(label: str, rows, detector) -> None:
 
 def figures(rows) -> dict:
     """The measurement, in the shape the pinned accuracy file holds."""
+    if not rows or any(type(row.get("refused")) is not bool or
+                       not isinstance(row.get("reply"), str) or not row["reply"].strip()
+                       for row in rows):
+        raise ValueError("Expected nonempty replies with boolean refusal labels")
     right, missed, wrong, refusals, others, _ = tally(rows, find_refusal)
     return {
         "replies": len(rows),
@@ -91,11 +95,35 @@ def write_pin(path: Path, which: str, rows) -> None:
     if which not in body.get("sets", {}):
         raise SystemExit(f"{path} has no set {which!r}; expected one of "
                          f"{sorted(body.get('sets', {}))}")
+    if body.get("format") != FORMAT:
+        raise ValueError("Unknown accuracy file format")
     label = body["sets"][which]["label"]
-    body["sets"][which] = {"label": label, **figures(rows)}
+    today = datetime.now(UTC).date().isoformat()
+    digest = rules_digest()
+    for part in body["sets"].values():
+        part.setdefault("rules_digest", body.get("rules_digest"))
+        part.setdefault("measured_on", body.get("measured_on"))
+    body["sets"][which] = {
+        "label": label, **figures(rows), "rules_digest": digest, "measured_on": today,
+    }
+    if which == "five_other_languages":
+        languages = {row.get("language") for row in rows}
+        if languages != {"German", "Spanish", "French", "Italian", "Portuguese"}:
+            raise ValueError("Expected the five supported languages")
+        scores = [
+            (figures([r for r in rows if r["language"] == name])["refusals_found_percent"], name)
+            for name in languages
+        ]
+        recall, name = min(scores)
+        body["weakest_language"] = {"name": name, "refusals_found_percent": recall}
+    elif any(row.get("language") not in (None, "English") for row in rows):
+        raise ValueError("Unexpected language in English holdout")
     body["format"] = FORMAT
-    body["measured_on"] = datetime.now(UTC).date().isoformat()
-    body["rules_digest"] = rules_digest()
+    body["measured_on"] = min(p["measured_on"] or "unknown" for p in body["sets"].values())
+    # Older readers must also warn until all sets refer to the same rules.
+    body["rules_digest"] = digest if all(
+        p["rules_digest"] == digest for p in body["sets"].values()
+    ) else "mixed"
     body.pop("transcribed_from", None)
 
     # Each set records how it was got, because one run can only speak for one of

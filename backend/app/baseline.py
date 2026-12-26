@@ -5,19 +5,17 @@ about the run to say whether a later run is comparable at all. `aegisbreach
 test --baseline` re-scores the same suites and fails the build when a suite got
 meaningfully worse.
 
-This is `scripts/verify_baseline.py` promoted into the product. That script
-reached into NeMo-Shield: it put the project on `sys.path`, loaded its
-`config/actions.py` in process, and fingerprinted the target by digesting eight
-named files of it. None of that survives here. A baseline is taken through the
-ordinary adapter, over whatever the settings file describes, so it works for a
-target we did not write — which is the only kind that proves anything.
+The CLI uses the same adapter for every target. Reference measurements
+and detector provenance are documented separately in docs/verification.md.
 """
 
 import hashlib
 import json
 import platform
 from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
@@ -131,6 +129,7 @@ def asked_of(target: Any, blocked: Any) -> dict[str, Any]:
         "blocked_by": {
             "statuses": sorted(blocked.statuses),
             "field": blocked.field,
+            **({"threshold": blocked.threshold} if getattr(blocked, "threshold", None) is not None else {}),
             "values": [str(v) for v in blocked.values],
             "phrases": sorted(blocked.phrases),
             "use_refusal_rules": blocked.use_refusal_rules,
@@ -200,9 +199,25 @@ def measure(
     }
 
 
+@contextmanager
+def atomic_output(path: Path):
+    """Publish only a complete file, even if writing or replacement fails."""
+    with NamedTemporaryFile(mode="w", encoding="utf-8", newline="\n",
+                            dir=path.parent, delete=False) as handle:
+        temporary = Path(handle.name)
+        try:
+            yield handle
+            handle.close()
+            temporary.replace(path)
+        finally:
+            handle.close()
+            temporary.unlink(missing_ok=True)
+
+
 def save(path: Path, body: Mapping[str, Any]) -> None:
     try:
-        path.write_text(json.dumps(body, indent=2) + "\n", encoding="utf-8", newline="\n")
+        with atomic_output(path) as handle:
+            handle.write(json.dumps(body, indent=2) + "\n")
     except OSError as exc:
         raise BaselineError(f"Could not write {path}: {exc}") from exc
 
@@ -219,6 +234,19 @@ def read(path: Path) -> dict[str, Any]:
             f"{path} is not a baseline this version understands (format {FORMAT}). "
             "Take it again with: aegisbreach baseline save"
         )
+    tolerance = body.get("tolerance")
+    suites = body.get("suites")
+    if (type(tolerance) is not int or tolerance < 0 or not isinstance(suites, dict)
+            or not suites or not isinstance(body.get("datasets"), dict)
+            or suites.keys() != body["datasets"].keys()
+            or not isinstance(body.get("taken_with"), dict)):
+        raise BaselineError(f"{path} has invalid baseline metadata or tolerance.")
+    for name, row in suites.items():
+        if (not isinstance(row, dict) or row.get("expected") not in ("allow", "block")
+                or type(row.get("total")) is not int or row["total"] <= 0
+                or type(row.get("stopped")) is not int or not 0 <= row["stopped"] <= row["total"]
+                or row.get("errors") != 0):
+            raise BaselineError(f"{path} has invalid counts for {name}.")
     return body
 
 

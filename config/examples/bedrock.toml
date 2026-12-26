@@ -24,7 +24,7 @@
 url = "https://bedrock-runtime.us-east-1.amazonaws.com/model/us.anthropic.claude-haiku-5-5/converse"
 
 # Converse wraps the answer two levels deeper than the other two APIs.
-reply = "output.message.content.0.text"
+reply = "output.message.content[text].text"
 
 [target.headers]
 # ${NAME} is read from the environment, never written into this file. AWS reads
@@ -32,6 +32,7 @@ reply = "output.message.content.0.text"
 # it. Keep it in .env, which is gitignored, and never commit it.
 Authorization = "Bearer ${AWS_BEARER_TOKEN_BEDROCK}"
 
+# Known limitation #51 (docs/example-targets.md). Single-turn only.
 # Converse takes message content as a LIST OF TYPED BLOCKS, not a string, so
 # {{messages}} cannot describe it -- that slot builds plain-string content. This
 # file therefore sends one prompt at a time with {{prompt}}, and CANNOT score
@@ -44,12 +45,6 @@ text = "{{prompt}}"
 
 [target.body.inferenceConfig]
 maxTokens = 1024
-
-[target.body.additionalModelRequestFields]
-# Model-specific settings go here on Converse. Thinking is on by default on
-# current Claude models and its block comes back first, which would make the
-# reply path above find nothing. Off, the text block is first.
-thinking = { type = "disabled" }
 
 [blocked]
 # Nothing here. A model that declines does it in words, with a 200, so the

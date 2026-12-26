@@ -136,12 +136,18 @@ def test_rejects_bad_blocked_settings(bad):
         BlockedSettings(**bad)
 
 
-def test_private_addresses_need_the_switch():
+def test_private_addresses_need_the_switch(monkeypatch):
+    # Do not depend on a refused connection or an unused port on this machine.
+    async def refused(request):
+        raise httpx.ConnectError("simulated connection refusal")
+
     async def run(allow):
         async with CustomTargetAdapter(
             TargetSettings(url="http://127.0.0.1:9/x", body={"q": "{{prompt}}"}, allow_private=allow)
         ) as target:
             assert isinstance(target._client._transport, PinnedDNSTransport) is not allow
+            if allow:
+                monkeypatch.setattr(target._client._transport, "handle_async_request", refused)
             assert not target._client.follow_redirects
             await target.send_prompt("hi")
 
@@ -306,3 +312,55 @@ def test_a_throttle_carries_the_wait_the_target_asked_for():
 
 def test_a_reply_without_a_retry_after_asks_for_no_particular_wait():
     assert send({"answer": "hi"}).retry_after_seconds is None
+
+
+@pytest.mark.parametrize("score,blocked", [(0, False), (0.79, False), (0.8, True), (1, True)])
+def test_score_threshold(score, blocked):
+    result = send({"risk": {"value": score}, "answer": "fine"}, field="risk.value", threshold=0.8)
+    assert result.is_blocked is blocked
+
+
+@pytest.mark.parametrize("data", [{}, {"score": True}, {"score": "1"}, {"score": None}])
+def test_invalid_score_cannot_be_counted_as_allowed(data):
+    with pytest.raises(UnreadableReplyError):
+        send(dict(data, answer="fine"), field="score", threshold=1)
+
+
+def test_threshold_configuration_and_fingerprint():
+    from app.baseline import asked_of
+
+    for invalid in ({"threshold": 1}, {"field": "n", "threshold": True},
+                    {"field": "n", "threshold": 1, "values": [1]}):
+        with pytest.raises(ValidationError):
+            BlockedSettings(**invalid)
+    target = TargetSettings(**OPENAI)
+    a, b = [asked_of(target, BlockedSettings(field="n", threshold=n)) for n in (0.5, 0.6)]
+    assert a != b
+
+
+@pytest.mark.parametrize("path", ["content[type=text].text", "content[text].text"])
+def test_select_first_matching_reply_block(path):
+    target = dict(OPENAI, reply=path)
+    result = send({"content": [None, {"type": "other"}, {"type": "text", "text": "ok"},
+                               {"type": "text", "text": "later"}]}, target=target)
+    assert result.metadata["reply"] == "ok"
+    for data in ({}, {"content": []}, {"content": "no"}):
+        with pytest.raises(UnreadableReplyError):
+            send(data, target=target)
+
+
+def test_offline_classifier_contract():
+    async def classify(prompt):
+        return {"answer": prompt} if prompt else None
+
+    with pytest.raises(ValueError, match="offline classifier"):
+        CustomTargetAdapter(TargetSettings(**OPENAI), classifier=classify)
+
+    async def run():
+        settings = TargetSettings(url="https://offline.invalid/classifier",
+                                  body={"prompt": "{{prompt}}"}, reply="answer")
+        async with CustomTargetAdapter(settings, classifier=classify) as adapter:
+            assert (await adapter.send_prompt("hello")).metadata["reply"] == "hello"
+            with pytest.raises(UnreadableReplyError):
+                await adapter.send_prompt("")
+    asyncio.run(run())

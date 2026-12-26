@@ -187,14 +187,6 @@
   background-image: repeating-linear-gradient(135deg, transparent 0 3px, rgb(255 255 255 / 0.45) 3px 5px);
 }
 
-@keyframes indeterminate {
-  from { transform: translateX(-100%); }
-  to { transform: translateX(280%); }
-}
-.progress-indeterminate {
-  animation: indeterminate 1.3s ease-in-out infinite;
-}
-
 /* Hero headline: each disguise settles in letter by letter. */
 @keyframes glyph-in {
   from { opacity: 0.1; transform: translateY(0.1em); }

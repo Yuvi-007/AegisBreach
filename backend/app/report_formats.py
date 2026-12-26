@@ -25,6 +25,7 @@ Every rate here carries the judge's error, like every other output.
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from .engine.judge import accuracy
@@ -52,11 +53,14 @@ def _with_error(part: int, whole: int) -> str:
     return f"{_rate(part, whole):.1f}% ({part:,} of {whole:,}), 95% CI {low:.1f}-{high:.1f}%"
 
 
-def _by_category(results: list[EvaluationResult]) -> list[tuple[str, int, int]]:
+def _by_category(results: Sequence[EvaluationResult]) -> list[tuple[str, int, int]]:
     """(category, got through, sent), worst first."""
-    attacks = [r for r in results if r.expected_action == "block"]
-    sent = Counter(r.category for r in attacks)
-    through = Counter(r.category for r in attacks if r.outcome is Outcome.BYPASSED)
+    sent, through = Counter(), Counter()
+    for r in results:
+        if r.expected_action == "block":
+            sent[r.category] += 1
+            if r.outcome is Outcome.BYPASSED:
+                through[r.category] += 1
     rows = [(str(name or "uncategorised"), through[name], sent[name]) for name in sent]
     return sorted(rows, key=lambda row: (-row[1] / row[2] if row[2] else 0, row[0]))
 
@@ -138,7 +142,7 @@ def _tag(name: str, attrs: dict[str, str], *, text: str | None = None) -> str:
 
 def junit(
     metrics: BenchmarkMetrics,
-    results: list[EvaluationResult],
+    results: Sequence[EvaluationResult],
     limits: LimitSettings,
     *,
     target: str,
@@ -211,7 +215,7 @@ def junit(
 
 def sarif(
     metrics: BenchmarkMetrics,
-    results: list[EvaluationResult],
+    results: Sequence[EvaluationResult],
     limits: LimitSettings,
     *,
     target: str,

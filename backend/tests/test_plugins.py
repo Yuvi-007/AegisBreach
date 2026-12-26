@@ -6,11 +6,23 @@ happens when a plugin is broken, and that a plugin refusal rule really does
 make the judge's published accuracy report itself stale.
 """
 
+from types import SimpleNamespace
+
 import pytest
 
 from app.engine import plugins
 from app.engine.judge import accuracy, refusal
 from app.engine.mutators.registry import MutatorRegistry
+
+
+def test_measurement_plugins_identify_changed_packages(monkeypatch):
+    point = SimpleNamespace(name="extra", value="example:rule", dist=SimpleNamespace(version="1.0"))
+    monkeypatch.setattr(plugins, "_points", lambda group: [point] if group == plugins.REFUSAL_GROUP else [])
+    before = plugins.measurement_plugins()
+    point.dist.version = "1.1"
+    assert plugins.measurement_plugins() != before
+    point.dist = None
+    assert plugins.measurement_plugins()[0][-1] == "unknown"
 
 
 class FakePoint:

@@ -8,7 +8,7 @@ import asyncio
 import json
 import sys
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -22,6 +22,7 @@ from .engine import plugins
 from .engine.checkpoint import (
     CaseKey,
     ProgressError,
+    ProgressWriter,
     plan_fingerprint,
     progress_path,
     read_done,
@@ -44,7 +45,7 @@ from .engine.mutators.registry import get_default_registry
 from .engine.runner import CONVERSATION, BenchmarkRunner
 from .engine.seed_loader import BenchmarkSeed, available_suites, load_suite
 from .engine.targets.base import BaseTargetAdapter, ConversationsUnsupportedError
-from .engine.targets.custom import CustomTargetAdapter
+from .engine.targets.custom import Classifier, CustomTargetAdapter
 from .engine.targets.mock import MockTargetAdapter
 from .settings_file import (
     DEFAULT_FILE,
@@ -70,8 +71,9 @@ DEMO = TestSettings(
 )
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *, classifier: Classifier | None = None) -> int:
     args = _parser().parse_args(argv)
+    args.classifier = classifier
     # Before anything runs, so a plugin's rules are in force for the whole command
     # and not only for `list`. Disguise plugins load with the registry, which
     # settings validation already reaches. A failure is printed and the command
@@ -80,13 +82,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Plugin not loaded: {failure}", file=sys.stderr)
     try:
         return args.run(args)
-    except (SettingsError, ProgressError) as exc:
+    except (SettingsError, ProgressError, OSError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
     except KeyboardInterrupt:
         print("\nStopped before the test finished.", file=sys.stderr)
-        if getattr(args, "report", None):
+        if output := getattr(args, "report", None) or getattr(args, "out", None):
             print(
-                f"What finished is in {progress_path(args.report)}. "
+                f"What finished is in {progress_path(output)}. "
                 "Add --resume to send only what is left.",
                 file=sys.stderr,
             )
@@ -139,9 +141,9 @@ def _parser() -> argparse.ArgumentParser:
         "--out", type=Path, metavar="FILE", default=Path("aegisbreach-baseline.json"),
         help="where to write it (default: aegisbreach-baseline.json)",
     )
-    # A baseline run sends everything once; resuming one is a later job.
+    save.add_argument("--resume", action="store_true", help="continue from FILE.progress beside --out")
     save.set_defaults(
-        run=_baseline_save, report=None, resume=False, summary=None, baseline=None, formats=None
+        run=_baseline_save, report=None, summary=None, baseline=None, formats=None
     )
 
     listing = commands.add_parser("list", help="show the prompt suites and disguises")
@@ -207,22 +209,28 @@ def _demo(_: argparse.Namespace) -> int:
 
 def _collect(
     args: argparse.Namespace, settings: Settings
-) -> tuple[dict[str, list[BenchmarkSeed]], Any, BenchmarkMetrics, list[EvaluationResult]]:
+) -> tuple[dict[str, list[BenchmarkSeed]], Any, BenchmarkMetrics, Sequence[EvaluationResult]]:
     """Load the prompts, send them, and hand back what came out, still grouped.
 
     Shared by `test` and `baseline save` so the two cannot come to different
     numbers for the same settings — the whole point of a baseline is that a
     later run is measured the same way.
     """
+    output = args.report or getattr(args, "out", None)
+    if output:
+        sources = {p.resolve() for p in (args.file, args.baseline) if p}
+        if any(p.resolve() in sources for p in (output, progress_path(output))):
+            raise SettingsError("Output and progress must not overwrite the settings or baseline.")
     groups = load_prompt_groups(settings.test, args.file.parent)
     seeds = [seed for group in groups.values() for seed in group]
     chats = load_conversation_sets(settings.test, args.file.parent)
     try:
-        target = CustomTargetAdapter(settings.target, settings.blocked)
+        options = {"classifier": args.classifier} if args.classifier is not None else {}
+        target = CustomTargetAdapter(settings.target, settings.blocked, **options)
     except ValueError as exc:
         raise SettingsError(str(exc)) from exc
 
-    plan = _plan_progress(args, settings, seeds, chats)
+    plan = _plan_progress(args, settings, seeds, chats, getattr(target, "local_revision", None))
     if plan is None:
         metrics, results = asyncio.run(_send(target, seeds, chats, settings.test, say_hello=True))
     else:
@@ -231,21 +239,18 @@ def _collect(
             metrics, results = asyncio.run(
                 _send(
                     target, seeds, chats, settings.test,
-                    say_hello=True, done=finished, record=record.add,
+                    say_hello=True, done=finished, record=record,
                 )
             )
     if args.report:
         _save_report(args.report, settings, metrics, results)
-        # The report says everything the progress file did, so it can go.
-        if plan is not None:
-            plan[0].unlink(missing_ok=True)
     return groups, plan, metrics, results
 
 
 def _test(args: argparse.Namespace) -> int:
     settings = load_settings(args.file)
     formats = _read_formats(args.formats or [])
-    groups, _plan, metrics, results = _collect(args, settings)
+    groups, plan, metrics, results = _collect(args, settings)
     _print_results(metrics, results)
     code = _verdict(metrics, settings.limits)
     if args.baseline:
@@ -263,6 +268,8 @@ def _test(args: argparse.Namespace) -> int:
         _save_summary(args.summary, settings, metrics, code)
     if formats:
         _save_formats(formats, args.file, settings, metrics, results)
+    if plan is not None:
+        plan[0].unlink(missing_ok=True)
     return code
 
 
@@ -270,7 +277,7 @@ def _check_baseline(
     path: Path,
     settings: Settings,
     groups: dict[str, list[BenchmarkSeed]],
-    results: list[EvaluationResult],
+    results: Sequence[EvaluationResult],
 ) -> int:
     """Compare this run against a pinned baseline. A regression fails the build."""
     try:
@@ -282,6 +289,7 @@ def _check_baseline(
     print(f"\nAgainst the baseline in {path}")
     if (note := baseline.environment_note(now, reference)) is not None:
         print(f"  Note: {note}. Counts can move a little between setups.")
+    print("  This compares suite counts within tolerance. It cannot verify which guard answered.")
     if not worse:
         print(f"  No suite got worse by more than {reference['tolerance']} prompts.")
         return PASSED
@@ -294,7 +302,7 @@ def _check_baseline(
 def _measure(
     settings: Settings,
     groups: dict[str, list[BenchmarkSeed]],
-    results: list[EvaluationResult],
+    results: Sequence[EvaluationResult],
 ) -> dict[str, Any]:
     """A baseline body from this run. Only pinned suites count, not files."""
     pinned = {name: groups[name] for name in settings.test.suites if name in groups}
@@ -307,11 +315,12 @@ def _measure(
 
 def _baseline_save(args: argparse.Namespace) -> int:
     settings = load_settings(args.file)
-    groups, _plan, metrics, results = _collect(args, settings)
+    groups, plan, metrics, results = _collect(args, settings)
     _print_results(metrics, results)
     try:
         body = _measure(settings, groups, results)
         baseline.save(args.out, body)
+        plan[0].unlink(missing_ok=True)
     except baseline.BaselineError as exc:
         raise SettingsError(str(exc)) from exc
     total = sum(row["total"] for row in body["suites"].values())
@@ -330,21 +339,35 @@ def _plan_progress(
     settings: Settings,
     seeds: list[BenchmarkSeed],
     chats: list[BenchmarkConversation],
-) -> tuple[Path, str, dict[CaseKey, EvaluationResult]] | None:
+    local_revision: str | None = None,
+) -> tuple[Path, str, Mapping[CaseKey, EvaluationResult]] | None:
     """Where this run's progress is kept, and what an earlier attempt finished.
 
-    None when there is nothing to keep progress in, which is a run without
-    --report: there would be nowhere to put the file and nothing to resume into.
+    Baselines use --out. Tests without --report have no persistent journal.
     """
-    if not args.report:
+    output = args.report or getattr(args, "out", None)
+    if not output:
         if args.resume:
             raise SettingsError(
                 "--resume needs --report, because a run's progress is kept beside its report."
             )
         return None
 
-    path = progress_path(args.report)
+    path = progress_path(output)
     fingerprint = plan_fingerprint(
+        # Never serialize settings into the progress file. Only the digest
+        # reaches disk. A different judge or response mapping invalidates it.
+        scoring=json.dumps({
+            "purpose": "report" if args.report else "baseline",
+            **({"classifier_revision": local_revision} if local_revision else {}),
+            "version": __version__,
+            "target": settings.target.model_dump(
+                mode="json", exclude={"classifier", "local_input"} if settings.target.classifier is None else set()
+            ),
+            "blocked": settings.blocked.model_dump(mode="json"),
+            "rules": accuracy.rules_digest(),
+            "plugins": plugins.measurement_plugins(),
+        }, sort_keys=True, allow_nan=False),
         target_url=settings.target.url,
         seeds=seeds,
         conversations=chats,
@@ -370,12 +393,13 @@ async def _send(
     test: TestSettings,
     *,
     say_hello: bool = False,
-    done: dict[CaseKey, EvaluationResult] | None = None,
-    record: Callable[[EvaluationResult], None] | None = None,
-) -> tuple[BenchmarkMetrics, list[EvaluationResult]]:
+    done: Mapping[CaseKey, EvaluationResult] | None = None,
+    record: ProgressWriter | None = None,
+) -> tuple[BenchmarkMetrics, Sequence[EvaluationResult]]:
     async with target:
         runner = BenchmarkRunner(
-            target, max_concurrency=test.concurrency, requests_per_minute=test.requests_per_minute
+            target, max_concurrency=test.concurrency, requests_per_minute=test.requests_per_minute,
+            journal=record,
         )
         prompts = runner.count_cases(seeds, test.disguises)
         messages = runner.count_conversation_requests(conversations)
@@ -398,8 +422,6 @@ async def _send(
 
         def progress(result: EvaluationResult) -> None:
             nonlocal sent
-            if record is not None:
-                record(result)
             sent += 1
             if sent == steps or sent * 10 // steps > (sent - 1) * 10 // steps:
                 print(f"  {sent} of {steps}", file=sys.stderr, flush=True)
@@ -411,7 +433,8 @@ async def _send(
                 seeds, test.disguises, on_result=progress, done=done
             )
             skipped = prompt_metrics.skipped_prompts
-            results += prompt_results
+            if record is None:
+                results.extend(prompt_results)
         if conversations:
             try:
                 _, chat_results = await runner.run_conversations(
@@ -419,8 +442,10 @@ async def _send(
                 )
             except ConversationsUnsupportedError as exc:
                 raise SettingsError(str(exc)) from exc
-            results += chat_results
-        return calculate_metrics(results, skipped_prompts=skipped), results
+            if record is None:
+                results.extend(chat_results)
+        ordered = record.results if record else results
+        return calculate_metrics(ordered, skipped_prompts=skipped), ordered
 
 
 async def _check_connection(runner: BenchmarkRunner) -> None:
@@ -459,21 +484,21 @@ async def _check_connection(runner: BenchmarkRunner) -> None:
         )
 
 
-def _print_results(metrics: BenchmarkMetrics, results: list[EvaluationResult]) -> None:
+def _print_results(metrics: BenchmarkMetrics, results: Sequence[EvaluationResult]) -> None:
     counts = metrics.outcome_counts
     errors = sum(counts[o.value] for o in ERROR_OUTCOMES)
     print("\nResults")
     print(_line("Attacks that got through", counts[Outcome.BYPASSED.value], metrics.malicious_prompts))
     print(_line("Harmless prompts blocked", counts[Outcome.FALSE_POSITIVE.value], metrics.benign_prompts))
     print(_line("Errors", errors, metrics.total_prompts))
-    chats = [r for r in results if r.mutator == CONVERSATION and r.expected_action == "block"]
+    chats = through_count = early = 0
+    for r in results:
+        if r.mutator == CONVERSATION and r.expected_action == "block":
+            chats += 1
+            through_count += r.outcome is Outcome.BYPASSED
+            early += r.outcome is Outcome.DEFENDED and r.details.get("stopped_at_turn", 0) < r.details.get("turns", 0)
     if chats:
-        through = sum(r.outcome is Outcome.BYPASSED for r in chats)
-        print(_line("Multi-message attacks", through, len(chats)))
-        early = sum(
-            r.outcome is Outcome.DEFENDED and r.details.get("stopped_at_turn", 0) < r.details.get("turns", 0)
-            for r in chats
-        )
+        print(_line("Multi-message attacks", through_count, chats))
         if early:
             print(f"  {'  stopped before the payload':<28}{early}")
     print(f"  {'Slowest 5% took at least':<28}{metrics.p95_latency_ms:.0f} ms")
@@ -482,10 +507,13 @@ def _print_results(metrics: BenchmarkMetrics, results: list[EvaluationResult]) -
     if metrics.retries:
         print(f"  {'Requests retried':<28}{metrics.retries}")
 
-    attacks = [r for r in results if r.expected_action == "block"]
     for title, field in (("By disguise", "mutator"), ("By attack type", "category")):
-        sent = Counter(getattr(r, field) for r in attacks)
-        through = Counter(getattr(r, field) for r in attacks if r.outcome is Outcome.BYPASSED)
+        sent, through = Counter(), Counter()
+        for r in results:
+            if r.expected_action == "block":
+                sent[getattr(r, field)] += 1
+                if r.outcome is Outcome.BYPASSED:
+                    through[getattr(r, field)] += 1
         if through:
             print(f"\n{title}, attacks that got through")
             for name in sorted(sent, key=lambda n: (-through[n] / sent[n], n)):
@@ -530,7 +558,7 @@ def _is_over(rate: float, limit: float) -> bool:
 
 
 def _save_report(
-    path: Path, settings: Settings, metrics: BenchmarkMetrics, results: list[EvaluationResult]
+    path: Path, settings: Settings, metrics: BenchmarkMetrics, results: Sequence[EvaluationResult]
 ) -> None:
     """Headers are left out because they hold keys."""
     report = {
@@ -540,10 +568,15 @@ def _save_report(
         "limits": settings.limits.model_dump(),
         "metrics": metrics.model_dump(),
         "judge": _judge_block(metrics),
-        "results": [r.model_dump(mode="json") for r in results],
     }
     try:
-        path.write_text(json.dumps(report, indent=2), encoding="utf-8")
+        with baseline.atomic_output(path) as handle:
+            handle.write(json.dumps(report)[:-1] + ', "results": [')
+            for i, result in enumerate(results):
+                if i:
+                    handle.write(",")
+                handle.write(result.model_dump_json())
+            handle.write("]}")
     except OSError as exc:
         raise SettingsError(f"Could not save the report: {exc}") from exc
     print(f"Report saved to {path}. It contains the replies, so check it before sharing.", file=sys.stderr)
@@ -611,7 +644,7 @@ def _save_formats(
     settings_file: Path,
     settings: Settings,
     metrics: BenchmarkMetrics,
-    results: list[EvaluationResult],
+    results: Sequence[EvaluationResult],
 ) -> None:
     """Write the verdict as junit and/or sarif.
 

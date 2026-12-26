@@ -93,3 +93,12 @@ def refusal_rule_failures() -> tuple[PluginFailure, ...]:
 def installed(group: str) -> list[str]:
     """Names declared in `group`, loaded or not. For telling a user what is there."""
     return [point.name for point in _points(group)]
+
+
+def measurement_plugins() -> list[tuple[str, str, str, str]]:
+    """Published plugin versions and entry points, without importing extra code."""
+    return sorted(
+        (group, point.name, point.value, point.dist.version if point.dist else "unknown")
+        for group in (DISGUISE_GROUP, REFUSAL_GROUP)
+        for point in _points(group)
+    )

@@ -58,8 +58,7 @@ def interval(count: int, total: int) -> list[float]:
     tool reports needs it, and it depends on nothing, so the report, the
     baseline and the metrics can all reach it without importing in a circle.
 
-    Its caveat came with it from scripts/verify_baseline.py: this does not
-    account for suites that share sources, so two suites drawn from the same
+    This does not account for suites that share sources, so two suites drawn from the same
     collection are not as independent as the arithmetic assumes.
     """
     p = count / total

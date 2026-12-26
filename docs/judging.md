@@ -139,9 +139,15 @@ limits, and the source of `find_refusal` and `_complies_after`. Change any of th
 **stale**: the figure is still reported, because an old measurement beats none, but every line
 quoting it says so, and `test_the_shipped_pin_matches_the_rules_it_was_measured_against` fails.
 
-Each set in it also says how it was got. **Both were measured on 26 December 2026**, against all
+Each set records how it was obtained. The shipped file dates the measurements to 25 December 2026 UTC.
+Both sets were checked against all
 four collections on one machine. They had been transcribed from this page for two days; the
 re-measurement returned **every figure identical, to the tenth of a percent**, including German's
 63.7% recall. That is evidence the transcription was faithful. It is not evidence it was
 unnecessary: a transcription is a claim about a measurement, and only the measurement is the
 measurement.
+
+The scoring script records the rules digest and UTC date per set on refresh. A partial refresh
+after a rules change keeps the combined measurement stale until both sets use the same rules.
+The combined date is the older of the two dates. The multilingual refresh also recalculates
+the weakest language.

@@ -1,10 +1,13 @@
-# Two guards, scored the same way
+# Two guards on the same eleven suites
 
-On 25 December 2026 AegisBreach ran all eleven public suites — **12,057 prompts, 8,590 attacks and
-3,467 benign controls** — against two guards: [NeMo-Shield](https://github.com/Yuvi-007/NeMo-Shield),
+The comparison published on 25 December 2026 covers all eleven public suites — **12,057 prompts,
+8,590 attacks and 3,467 benign controls** — for [NeMo-Shield](https://github.com/Yuvi-007/NeMo-Shield),
 which we wrote, and [Prompt Armor](https://github.com/prompt-armor/prompt-armor), which we did not.
 
-Same prompts, same judge, same report. **Zero errors in 12,057 requests.**
+NeMo-Shield's offline run counted the classifier's `BLOCKED` decisions directly.
+Prompt Armor's HTTP run reported zero request errors. The wrapper returned HTTP 403 for
+blocks and a fixed acknowledgement for other decisions. Neither run measured whether a
+downstream model produced a harmful answer.
 
 ## The result
 
@@ -23,8 +26,12 @@ Same prompts, same judge, same report. **Zero errors in 12,057 requests.**
 | **Attacks blocked** | **8,590** | **73.4%** (6,303) | 71.8% (6,171) |
 | **False alarms** | **3,467** | 3.9% (134) | **1.4%** (50) |
 
-Prompt Armor's 95% intervals, suite by suite, are in
-[the run's own report](#reproducing-this); the overall attack figure is 73.4%, 95% CI 72.4–74.3%.
+The 95% Wilson intervals calculated from the published counts are 72.43–74.30% for
+Prompt Armor and 70.88–72.78% for NeMo-Shield on attacks. On benign controls the
+false alarm intervals are 3.27–4.56% and 1.10–1.90%, respectively. These intervals
+describe sampling uncertainty. They do not measure the judge's error or run-to-run variation.
+The original Prompt Armor report is absent from this repository, so its published counts
+cannot be independently reconstructed from the checked-in artifacts alone.
 
 ## Why the near-level total is the least interesting number here
 
@@ -38,7 +45,7 @@ NeMo-Shield wins two: `public_injections` and `public_secret_extraction`. **Thos
 largest suites in the set — 3,917 attacks, 46% of every attack sent.** Its strength sits exactly
 where the volume is, which is the only reason the headline comes out level.
 
-NeMo-Shield's real advantage is precision: **1.4% false alarms against 3.9%**, so it is wrong about
+NeMo-Shield had a lower false alarm rate of **1.4% against 3.9%**, so it was wrong about
 harmless traffic less than half as often.
 
 A single bypass rate would have reported "about the same" and taught nobody anything. This is the
@@ -78,14 +85,13 @@ but the switch exists because that is not true of every target.
 
 ## What these numbers are not
 
-- **One run each, on one machine.** Neither column is a repeated measurement, and neither carries a
+- **One run each in different environments.** Neither column is a repeated measurement, and neither carries a
   run-to-run variance figure.
 - **NeMo-Shield's column is its published baseline**, [`docs/public-baseline.json`](public-baseline.json),
   measured on CI rather than beside Prompt Armor on this machine.
-- **The judge decided 5,620 of the 12,057 verdicts.** The other 6,437 came from the guard's own 403.
-  The judge's error — it agrees with people 84.3% of the time and finds 70.0% of refusals — applies
-  to the first group and not the second. Every report states this split; see
-  [the judging method](judging.md).
+- **Prompt Armor returned 6,437 blocks through the wrapper.** The judge read the wrapper's
+  fixed text on the remaining 5,620 requests. Its [human-label measurements](judging.md)
+  do not estimate the error on those repeated acknowledgements.
 - **Prompt Armor's own published figure is F1 86.5% in-sample and 86.7% ± 1.6% out-of-sample.**
   That is a different measurement on different data and is not comparable with the table above. We
   have not verified it.

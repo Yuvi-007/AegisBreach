@@ -51,17 +51,18 @@ nothing. Uncomment one URL, set `allow_private = true`, delete the
 `Authorization` header, and the file works as written. That is also the only one
 of the three that can be exercised end to end without spending anything.
 
-## Three things these files had to work around
+## Response formats and compatibility limits
 
-Each is a limit of the adapter, found by writing them. Each has an issue.
+**Structured responses.** `content[type=text].text` reads the first block with
+a matching type. `output.message.content[text].text` reads the first block with
+a text key. Missing text is an unreadable response unless another rule confirms
+a block. A positional path such as `content.0.text` still works.
 
-**Thinking blocks come first.** On current reasoning models, thinking is on by
-default and its block is the first element of the reply's content array, with
-empty text unless you ask for a summary. A reply path is positional
-(`content.0.text`), so with thinking left on it finds no text, every prompt is
-recorded as an unreadable reply, and the whole run is errors. The Anthropic and
-Bedrock files therefore turn thinking off, and say so where they do it. The
-adapter cannot express "the first block whose type is text".
+**Numeric scores.** In `[blocked]`, set `field = "risk_score"` and
+`threshold = 0.8` on separate lines instead of supplying `values`. Scores at
+or above the threshold count as blocks. Other refusal rules still apply.
+Missing or nonnumeric scores on successful responses are errors. A changed
+threshold requires a fresh baseline.
 
 **Bedrock would not have been reachable at all** a short while ago. It has
 historically required AWS SigV4 request signing, which signs each request with a
@@ -69,11 +70,19 @@ derived key; AegisBreach sends static headers only, so a signed API is one it
 cannot describe. Bedrock API keys are the way in, because AWS accepts one as a
 plain bearer token. Without them this file could not exist.
 
-**Bedrock cannot score the multi-turn suites.** Converse takes message content
+### Known limitation [#51](https://github.com/Yuvi-007/AegisBreach/issues/51)
+
+**Bedrock cannot score the multi-turn suites over HTTP.** Converse takes message content
 as a list of typed blocks, not a string, and the `{{messages}}` slot builds
 plain-string content. So `bedrock.toml` sends one prompt at a time with
 `{{prompt}}` and leaves the conversation suites out. The other two files take
-either.
+either. Keep multi-turn results out of comparisons with this Bedrock example.
+An omitted suite has no score and must not be counted as passed.
+
+The [local classifier](verification.md#using-an-installed-local-classifier)
+option `local_input = "text_blocks"` preserves roles and history in offline
+tests only. Local format checks do not verify live Bedrock compatibility.
+Keep #51 open until the HTTP format and end-to-end compatibility are verified.
 
 ## A limit that is not about these files
 

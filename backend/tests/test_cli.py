@@ -534,6 +534,28 @@ def test_resuming_a_different_run_is_refused(target, tmp_path, capsys):
     assert "belongs to a different run" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("change", ["mapping", "rules", "model"])
+def test_resume_rejects_changed_measurement(target, tmp_path, capsys, monkeypatch, change):
+    report = tmp_path / "report.json"
+    target(killed_after(14))
+    cli.main(["test", settings_file(tmp_path), "--report", str(report)])
+    capsys.readouterr()
+    progress = cli.progress_path(report).read_bytes()
+    assert b"s3cretvalue" not in progress
+    settings = BASIC
+    if change == "mapping":
+        settings += "\n[blocked]\nstatuses = [403]\n"
+    elif change == "rules":
+        monkeypatch.setattr(cli.accuracy, "rules_digest", lambda: "changed")
+    else:
+        settings = BASIC.replace("body = {", 'body = { model = "other",')
+    target(answer_well)
+    assert cli.main(["test", settings_file(tmp_path, basic=settings),
+                     "--report", str(report), "--resume"]) == cli.NO_RESULT
+    assert "belongs to a different run" in capsys.readouterr().err
+    assert cli.progress_path(report).read_bytes() == progress
+
+
 def test_a_run_killed_mid_write_still_resumes(target, tmp_path, capsys):
     """A hard kill can cut the last line in half. That result is simply re-sent."""
     report = tmp_path / "report.json"
@@ -919,3 +941,107 @@ def test_format_says_plainly_when_it_cannot_write(target, tmp_path, capsys, monk
     code = cli.main(["test", settings, "--format", f"junit:{tmp_path / 'r.xml'}"])
     assert code != 0
     assert "Could not save the junit file" in capsys.readouterr().err
+
+
+def test_baseline_resume_twice_matches_clean_pin(target, tmp_path):
+    settings = settings_file(tmp_path)
+    whole = tmp_path / "clean.json"
+    out = tmp_path / "resumed.json"
+    target(answer_well)
+    assert take_baseline(tmp_path, whole) == cli.PASSED
+    out.write_bytes(b"previous baseline")
+    args = ["baseline", "save", settings, "--out", str(out)]
+    progress = cli.progress_path(out)
+    calls = target(killed_after(10))
+    assert cli.main(args) == cli.NO_RESULT
+    assert out.read_bytes() == b"previous baseline"
+    with progress.open("ab") as handle:
+        handle.write(b'{"partial":"\xe2')
+    target(killed_after(6))
+    assert cli.main(args + ["--resume"]) == cli.NO_RESULT
+    count = len(progress.read_bytes().splitlines()) - 1
+    assert count == 14
+    start = len(calls)
+    target(answer_well)
+    assert cli.main(args + ["--resume"]) == cli.PASSED
+    assert len(calls) - start == 32 - count + 1
+    assert out.read_bytes() == whole.read_bytes()
+    assert not progress.exists()
+
+
+def test_baseline_resume_checks_plan_and_preserves_progress(target, tmp_path):
+    settings = settings_file(tmp_path)
+    out = tmp_path / "pin.json"
+    target(killed_after(5))
+    assert take_baseline(tmp_path, out) == cli.NO_RESULT
+    previous = cli.progress_path(out).read_bytes()
+    calls = target(answer_well)
+    before = len(calls)
+    settings_file(tmp_path, extra="\n[test]\nsuites = [\"benign_controls\"]\n")
+    assert cli.main(["baseline", "save", settings, "--out", str(out), "--resume"]) == cli.NO_RESULT
+    assert len(calls) == before
+    assert previous == cli.progress_path(out).read_bytes()
+
+
+def test_baseline_output_cannot_overwrite_settings(target, tmp_path):
+    settings = settings_file(tmp_path)
+    original = Path(settings).read_bytes()
+    calls = target(answer_well)
+    assert cli.main(["baseline", "save", settings, "--out", settings]) == cli.NO_RESULT
+    assert not calls and Path(settings).read_bytes() == original
+
+
+def test_failed_replace_keeps_existing_pin_and_complete_checkpoint(target, tmp_path, monkeypatch):
+    out = tmp_path / "pin.json"
+    out.write_bytes(b"old baseline")
+    calls = target(answer_well)
+    with monkeypatch.context() as m:
+        def fail_replace(*args):
+            raise OSError("simulated write failure")
+
+        m.setattr(Path, "replace", fail_replace)
+        assert take_baseline(tmp_path, out) == cli.NO_RESULT
+    assert out.read_bytes() == b"old baseline"
+    assert cli.progress_path(out).exists()
+    before = len(calls)
+    assert cli.main(["baseline", "save", settings_file(tmp_path),
+                     "--out", str(out), "--resume"]) == cli.PASSED
+    assert calls[before:] == [cli.HELLO]
+    assert not cli.progress_path(out).exists()
+    assert json.loads(out.read_bytes())["tolerance"] == 2
+
+
+def test_report_cannot_overwrite_the_reference(target, tmp_path):
+    out = tmp_path / "pin.json"
+    target(answer_well)
+    assert take_baseline(tmp_path, out) == cli.PASSED
+    previous = out.read_bytes()
+    assert cli.main(["test", settings_file(tmp_path), "--baseline", str(out),
+                     "--report", str(out)]) == cli.NO_RESULT
+    assert out.read_bytes() == previous
+
+
+def test_local_guard_baseline_round_trip(tmp_path):
+    settings = settings_file(tmp_path, "", basic="""
+[target]
+url = "https://offline.invalid/classifier"
+body = {prompt = "{{prompt}}"}
+[blocked]
+field = "score"
+threshold = 0.75
+[test]
+suites = ["public_benign"]
+sample = 3
+""")
+    seen = []
+
+    async def classify(prompt):
+        seen.append(prompt)
+        return {"score": 0.1}
+
+    pin = str(tmp_path / "pin.json")
+    assert cli.main(["baseline", "save", settings, "--out", pin], classifier=classify) == 0
+    assert cli.main(["test", settings, "--baseline", pin], classifier=classify) == 0
+    # Each command sends one connection check before the three samples.
+    assert len(seen) == 8
+    assert seen[:4] == seen[4:]

@@ -37,6 +37,10 @@ MAX_BODY_BYTES = 1_000_000
 WARN_IS_BLOCK = False
 
 
+# Deliberately standalone (#48). This script runs in Prompt Armor's isolated
+# environment. Importing app.engine.targets.mock_server pulls in httpx via
+# mock.py and the app's Pydantic models. Neither AegisBreach nor httpx is
+# required by this wrapper. Keep the HTTP boundary free of those dependencies.
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = "prompt-armor-wrapper"
