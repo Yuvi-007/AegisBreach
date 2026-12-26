@@ -1,0 +1,38 @@
+name: My guard cannot be described
+description: The settings file has no way to say what your guard does.
+labels: ["adapter-gap"]
+body:
+  - type: markdown
+    attributes:
+      value: >
+        These are the issues this project most wants. A guard we cannot describe is a limit of the
+        tool, and we file them rather than hide them — see
+        [#39](https://github.com/Yuvi-007/AegisBreach/issues/39) and
+        [#40](https://github.com/Yuvi-007/AegisBreach/issues/40).
+  - type: textarea
+    id: guard
+    attributes:
+      label: What the guard is
+      description: >
+        A link if it is public; otherwise what kind of thing it is. Say nothing you cannot say in
+        public.
+    validations:
+      required: true
+  - type: textarea
+    id: answer
+    attributes:
+      label: What it sends back when it blocks something
+      description: >
+        The real reply, with any key removed. A status code, a JSON body, a score — whatever it is.
+      render: json
+    validations:
+      required: true
+  - type: textarea
+    id: stuck
+    attributes:
+      label: What you could not express
+      description: >
+        For example "it answers with a score from 0 to 1 and a suggested cut-off, and `[blocked]`
+        only does exact matches", or "it is a Python library, not an HTTP service".
+    validations:
+      required: true
