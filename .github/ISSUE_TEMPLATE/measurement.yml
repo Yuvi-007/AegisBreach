@@ -1,0 +1,30 @@
+name: A number here looks wrong
+description: A rate, an interval, the judge's accuracy, or a published result.
+labels: ["measurement"]
+body:
+  - type: markdown
+    attributes:
+      value: >
+        Measurement is what this project is for, so a wrong figure matters more here than a missing
+        feature. Note that the judge is wrong a *known* amount of the time — 84.3% agreement and
+        70.0% recall, in [docs/judging.md](https://github.com/Yuvi-007/AegisBreach/blob/main/docs/judging.md).
+        A handful of wrong verdicts is expected; a rate far off that figure is not.
+  - type: input
+    id: figure
+    attributes:
+      label: Which figure
+      placeholder: "the bypass rate for public_injections, or the 95% interval, or the pinned accuracy"
+    validations:
+      required: true
+  - type: textarea
+    id: measured
+    attributes:
+      label: What you measured instead, and how
+      description: Where your number came from. A run's own output beats a config file.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce it
+      render: shell

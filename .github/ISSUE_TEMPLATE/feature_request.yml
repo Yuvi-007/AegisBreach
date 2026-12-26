@@ -1,0 +1,26 @@
+name: Feature request
+description: Something the tool should be able to do.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: >
+        One thing worth knowing before you write: **this project does not try to win on probe count
+        or provider count.** Bigger tools already have hundreds of probes and dozens of providers.
+        It competes on measurement — a judge with a published accuracy, pinned baselines, every rate
+        with its error. A request that makes a measurement better usually beats one that adds an
+        attack, so if yours adds an attack, it helps to say why it is worth more.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you are trying to do, and what stops you
+      description: The problem rather than the solution, if you can.
+    validations:
+      required: true
+  - type: textarea
+    id: measure
+    attributes:
+      label: How you would know it worked
+      description: >
+        A number or a demonstration, not an opinion. Nothing ships here without one, so having it
+        in the issue saves a round trip.

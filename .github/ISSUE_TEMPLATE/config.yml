@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security vulnerability in AegisBreach
+    url: https://github.com/Yuvi-007/AegisBreach/security/advisories/new
+    about: Report it privately, not as an issue. See SECURITY.md for what is in scope.
+  - name: How to use the tool
+    url: https://github.com/Yuvi-007/AegisBreach/blob/main/docs/test-your-ai.md
+    about: Settings for chat APIs and guardrails, and what each field does.

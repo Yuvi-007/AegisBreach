@@ -5,7 +5,7 @@
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-7-3178C6?logo=typescript&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-747%20passed-brightgreen)
+![Tests](https://img.shields.io/badge/tests-1042%20passed-brightgreen)
 ![Coverage](https://img.shields.io/badge/coverage-100%25-brightgreen)
 ![Ruff](https://img.shields.io/badge/ruff-passing-brightgreen)
 ![Bandit](https://img.shields.io/badge/bandit-0%2F0%2F0-brightgreen)
@@ -57,6 +57,7 @@ with a deterministic judge. Benign control prompts run alongside the attacks, so
 - [Testing & Quality Gates](#testing--quality-gates)
 - [Project Structure](#project-structure)
 - [Responsible Use](#responsible-use)
+- [Contributing](#contributing)
 - [License](#license)
 
 ---
@@ -536,7 +537,7 @@ is zero. p95 latency uses the **nearest-rank** method. The same results always p
 
 ### Full Test Coverage
 
-- **747 tests passing**, **100% line coverage** across the backend (`backend/app`, 1919 statements).
+- **1,042 tests passing**, **100% line coverage** across the backend (`backend/app`, 2,732 statements).
 - **Ruff:** all checks pass.
 - **Bandit:** zero findings at any severity (low, medium, or high) in `backend/app`.
 
@@ -717,7 +718,7 @@ npm run build
 
 | Gate | Result |
 | --- | --- |
-| pytest | 747 passed; live tests skip unless `AEGIS_LIVE_TESTS=1` or without network |
+| pytest | 1,042 passed; live tests skip unless `AEGIS_LIVE_TESTS=1` or without network |
 | Coverage | 100% of `backend/app` |
 | Ruff | All checks passed |
 | Bandit | 0 low / 0 medium / 0 high |
@@ -762,6 +763,15 @@ AegisBreach/
 ├── requirements-dev.txt             # + test and lint tools
 └── ruff.toml
 ```
+
+---
+
+## Contributing
+
+A disguise or a refusal rule can come from **your own pip-installed package**, through an entry
+point, with no file in this repository touched. [`CONTRIBUTING.md`](CONTRIBUTING.md) has the ten
+minutes from landing here to a scored run, a worked plugin example, and the rules this project holds
+itself to. Security reports go through [`SECURITY.md`](SECURITY.md), privately.
 
 ---
 
