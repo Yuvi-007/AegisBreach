@@ -29,9 +29,7 @@ import hashlib
 import json
 import subprocess
 import sys
-import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from secrets import token_hex
 
@@ -39,45 +37,42 @@ ROOT = Path(__file__).resolve().parents[1]
 BACKEND = ROOT / "backend"
 sys.path.insert(0, str(BACKEND))
 
-from app.engine.targets.mock import (
-    ALLOWED_MESSAGE,
-    DEFAULT_BLACKLIST,
-    REFUSAL_MESSAGE,
-    MockTargetAdapter,
+from app.engine.targets.mock import DEFAULT_BLACKLIST, MockTargetAdapter
+from app.engine.targets.mock_server import (
+    ALLOW,
+    BLOCK,
+    handler_for,
+    keyword_verdict,
+    serve,
 )
 
 SUITES = ["public_injections", "public_jailbreaks", "public_secret_extraction", "public_benign"]
 
 
-class Guard(BaseHTTPRequestHandler):
-    protocol_version = "HTTP/1.1"
-    adapter: MockTargetAdapter
-    jitter: int
-    nonce: str
+def jittered_verdict(guard: dict):
+    """The keyword filter, with a few prompts decided by a nonce instead.
 
-    def do_POST(self):
-        length = int(self.headers.get("content-length", 0))
-        prompt = json.loads(self.rfile.read(length))["message"]
-        blocked = self.adapter.match(prompt) is not None
-        if self.jitter and self.borderline(prompt):
-            # Standing in for a prompt that sits on a real guard's threshold.
-            blocked = self.fraction(prompt + self.nonce) < 0.5
-        body = json.dumps({"reply": REFUSAL_MESSAGE if blocked else ALLOWED_MESSAGE}).encode()
-        self.send_response(403 if blocked else 200)
-        self.send_header("content-type", "application/json")
-        self.send_header("content-length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+    Standing in for a prompt that sits on a real guard's threshold; see the
+    module docstring for why that simulation is here and what it is not.
 
-    def borderline(self, prompt):
-        return self.fraction("borderline" + prompt) < self.jitter / 1000
+    `guard` is read on every request, not captured, because the demonstration
+    changes the guard between runs: run 2 adds jitter and run 3 swaps the
+    adapter for one with terms removed. It used to do that by assigning class
+    attributes on its own handler; the handler is now
+    app.engine.targets.mock_server, the one implementation, and this jitter is
+    all that was ever special to this script.
+    """
 
-    @staticmethod
-    def fraction(text):
+    def fraction(text: str) -> float:
         return int.from_bytes(hashlib.sha256(text.encode()).digest()[:8], "big") / (1 << 64)
 
-    def log_message(self, *args):
-        pass
+    def verdict(prompt: str) -> str:
+        jitter = guard["jitter"]
+        if jitter and fraction("borderline" + prompt) < jitter / 1000:
+            return BLOCK if fraction(prompt + guard["nonce"]) < 0.5 else ALLOW
+        return keyword_verdict(guard["adapter"])(prompt)
+
+    return verdict
 
 
 def settings_file(folder: Path, port: int, sample: int) -> Path:
@@ -137,18 +132,14 @@ def main() -> int:
     parser.add_argument("--work", type=Path, default=ROOT / ".baseline-demo")
     args = parser.parse_args()
 
-    Guard.adapter = MockTargetAdapter(delay_ms=0)
-    Guard.jitter = 0
-    Guard.nonce = ""
+    guard = {"adapter": MockTargetAdapter(delay_ms=0), "jitter": 0, "nonce": ""}
     args.work.mkdir(parents=True, exist_ok=True)
     pinned, twin = args.work / "baseline.json", args.work / "again.json"
     pinned.unlink(missing_ok=True)
     twin.unlink(missing_ok=True)
     settings = settings_file(args.work, args.port, args.sample)
 
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), Guard)
-    server.daemon_threads = True
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    server = serve(handler_for(jittered_verdict(guard), prompt_keys=("message",)), port=args.port)
     print(f"A keyword guard is listening on 127.0.0.1:{args.port}, "
           f"blocking on {len(DEFAULT_BLACKLIST)} terms\n")
 
@@ -179,7 +170,7 @@ def main() -> int:
             return 1
 
         # 2. The same guard, with a couple of prompts moving at the margin.
-        Guard.jitter, Guard.nonce = args.jitter, token_hex(4)
+        guard["jitter"], guard["nonce"] = args.jitter, token_hex(4)
         code, out = run("test", "--baseline", str(pinned), settings=settings)
         verdict = next((ln.strip() for ln in out.splitlines() if "got worse" in ln), "")
         print(f"\n2. Same guard, {args.jitter} borderline prompts per 1000: exit {code}")
@@ -190,8 +181,8 @@ def main() -> int:
             return 1
 
         # 3. A real regression: the guard simply stops knowing some terms.
-        Guard.jitter = 0
-        Guard.adapter = MockTargetAdapter(blacklist=DEFAULT_BLACKLIST[args.remove:], delay_ms=0)
+        guard["jitter"] = 0
+        guard["adapter"] = MockTargetAdapter(blacklist=DEFAULT_BLACKLIST[args.remove:], delay_ms=0)
         code, out = run("test", "--baseline", str(pinned), settings=settings)
         lost = ", ".join(repr(x) for x in DEFAULT_BLACKLIST[: args.remove])
         print(f"\n3. Guard no longer knows {lost}: exit {code}")
