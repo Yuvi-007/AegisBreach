@@ -18,6 +18,7 @@ import httpx
 
 from . import __version__, baseline, report_formats
 from .core.security import SSRFBlockedError
+from .engine import plugins
 from .engine.checkpoint import (
     CaseKey,
     ProgressError,
@@ -71,6 +72,12 @@ DEMO = TestSettings(
 
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
+    # Before anything runs, so a plugin's rules are in force for the whole command
+    # and not only for `list`. Disguise plugins load with the registry, which
+    # settings validation already reaches. A failure is printed and the command
+    # goes on: a stranger's broken package must not cost somebody a run.
+    for failure in plugins.refusal_rule_failures():
+        print(f"Plugin not loaded: {failure}", file=sys.stderr)
     try:
         return args.run(args)
     except (SettingsError, ProgressError) as exc:
@@ -163,9 +170,29 @@ def _list(_: argparse.Namespace) -> int:
         conversations = load_conversation_set(name)
         turns = sum(len(c.turns) for c in conversations)
         print(f"  {name:<30}{len(conversations):>6} conversations, {turns} messages")
+    registry = get_default_registry()
+    extra = set(plugins.installed(plugins.DISGUISE_GROUP))
     print("\nDisguises")
-    for item in get_default_registry().describe():
-        print(f"  {item['name']:<20}{_ascii(item['description'])}")
+    for item in registry.describe():
+        mark = "  (plugin)" if item["name"] in extra else ""
+        print(f"  {item['name']:<20}{_ascii(item['description'])}{mark}")
+
+    rules = plugins.refusal_rule_failures()  # already run by main; cached
+    added = plugins.installed(plugins.REFUSAL_GROUP)
+    if added:
+        print("\nRefusal rules from plugins")
+        for name in added:
+            print(f"  {name}")
+        print("  These change what counts as a refusal, so the published judge")
+        print("  accuracy no longer describes the judge in use.")
+
+    broken = [*registry.plugin_failures, *rules]
+    if broken:
+        # Named, not swallowed: a run that quietly skipped a plugin would measure
+        # something other than what was asked for.
+        print("\nPlugins that could not be loaded")
+        for failure in broken:
+            print(f"  {failure}")
     return PASSED
 
 

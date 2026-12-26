@@ -5,9 +5,12 @@ import importlib
 import inspect
 import pkgutil
 from collections.abc import Mapping, Sequence
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from .base import CATEGORIES, BaseMutator, unique
+
+if TYPE_CHECKING:  # pragma: no cover
+    from ..plugins import PluginFailure
 
 PipelineMode = Literal["independent", "chain"]
 DEFAULT_MAX_VARIANTS = 100
@@ -31,12 +34,24 @@ def _check_metadata(mutator: BaseMutator) -> None:
 class MutatorRegistry:
     def __init__(self) -> None:
         self._mutators: dict[str, BaseMutator] = {}
+        # Filled by get_default_registry, so the CLI can report a broken plugin.
+        self.plugin_failures: tuple[PluginFailure, ...] = ()
 
-    def register(self, mutator: BaseMutator | type[BaseMutator]) -> BaseMutator:
-        """Register a mutator instance or class. Names must be unique."""
+    def register(self, mutator: Any) -> BaseMutator:
+        """Register a disguise, as an instance or a class. Names must be unique.
+
+        Subclassing `BaseMutator` is the tidy way, but not required: anything
+        with the three metadata strings and a `mutate(text, **kwargs)` is taken.
+        That is on purpose, so a plugin package need import nothing from us --
+        which matters, because this module is `app.engine...` in the repository
+        and `aegisbreach.engine...` once installed, and a plugin pinned to
+        either path would break on the other.
+        """
         instance = mutator() if isinstance(mutator, type) else mutator
-        if not isinstance(instance, BaseMutator):
-            raise TypeError(f"{instance!r} is not a BaseMutator")
+        if not isinstance(instance, BaseMutator) and not callable(
+            getattr(instance, "mutate", None)
+        ):
+            raise TypeError(f"{instance!r} is not a BaseMutator and has no mutate()")
         _check_metadata(instance)
         if instance.name in self._mutators:
             raise ValueError(f"Mutator {instance.name!r} is already registered")
@@ -147,11 +162,25 @@ class MutatorRegistry:
         return [{"mutator": label, "variant": v, "category": category} for v in variants]
 
 
+    def load_plugins(self) -> list["PluginFailure"]:
+        """Register disguises that installed packages declare. Returns what failed.
+
+        An entry point gives a BaseMutator class or instance. A name already
+        taken by a built-in is a failure, named as such, rather than a silent
+        override: a plugin that quietly replaced `leetspeak` would change what
+        every run measures with nothing to show for it.
+        """
+        from ..plugins import DISGUISE_GROUP, load_group
+
+        return load_group(DISGUISE_GROUP, lambda _name, value: self.register(value))
+
+
 @functools.cache
 def get_default_registry() -> MutatorRegistry:
-    """Shared registry holding every built-in mutator."""
+    """Every built-in disguise, plus any an installed package declares."""
     registry = MutatorRegistry()
     registry.discover()
+    registry.plugin_failures = tuple(registry.load_plugins())
     return registry
 
 
