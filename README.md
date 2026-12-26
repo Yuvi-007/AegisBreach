@@ -11,8 +11,7 @@ rejects ordinary requests, and whether those results change after an update.
 Save a baseline, compare the next run, and review the differences by suite.
 Use it only with systems you own or have permission to test.
 
-**v0.4.0 is in review.** The published examples below still use v0.3.0.
-The review build adds resumable baseline saves, disk-backed reports, numeric
+**New in v0.4.0** — This release adds resumable baseline saves, disk-backed reports, numeric
 score thresholds, structured reply selection and installed local classifiers.
 Read the [upgrade notes](docs/test-your-ai.md#upgrading-to-040),
 [verification results](docs/verification.md) and [changelog](CHANGELOG.md).
@@ -79,7 +78,7 @@ aegisbreach init     # creates aegisbreach.toml: set your address in it
 aegisbreach test
 ```
 
-To try the review build from a local checkout, follow the
+For an existing installation, follow the
 [installation guide](docs/test-your-ai.md#upgrading-to-040).
 
 It shows which disguises and attack types got through, and fails when a result is above the limits you set, so it can
@@ -89,7 +88,7 @@ puts the result straight on the pull request page.
 ### Three lines in your own workflow
 
 ```yaml
-      - uses: Yuvi-007/AegisBreach@v0.3.0
+      - uses: Yuvi-007/AegisBreach@v0.4.0
         with:
           settings: aegisbreach.toml
 ```
@@ -98,7 +97,7 @@ That installs the tool, attacks your guard and fails the build when more gets th
 baseline and it fails on a **regression** too — a guard that got worse while staying inside its limits:
 
 ```yaml
-      - uses: Yuvi-007/AegisBreach@v0.3.0
+      - uses: Yuvi-007/AegisBreach@v0.4.0
         with:
           settings: aegisbreach.toml
           baseline: aegisbreach-baseline.json   # from `aegisbreach baseline save`

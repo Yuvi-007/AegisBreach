@@ -14,12 +14,12 @@ aegisbreach demo     # try it offline first
 
 ## Upgrading to 0.4.0
 
-The published package and Action examples use v0.3.0 while v0.4.0 is under
-review. To check the local review build, activate a fresh Python 3.11–3.14
-virtual environment and run these commands from the repository root.
+For an existing pipx installation, run `pipx upgrade aegisbreach` after finishing
+any interrupted runs. To verify the v0.4.0 package in a fresh Python 3.11–3.14
+virtual environment, run the following commands.
 
 ```sh
-python -m pip install .
+python -m pip install aegisbreach==0.4.0
 aegisbreach --version
 aegisbreach demo
 ```

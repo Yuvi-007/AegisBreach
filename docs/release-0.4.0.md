@@ -1,8 +1,6 @@
-# AegisBreach 0.4.0 review
+# AegisBreach 0.4.0
 
-**Unreleased.** The CLI package version is 0.4.0. The dashboard API retains
-its independent version. The published Action and the separate demo repository
-remain on v0.3.0 until a new release is available.
+The CLI package and GitHub Action use v0.4.0. The dashboard API retains its independent version.
 
 ## What to review
 
@@ -16,16 +14,3 @@ remain on v0.3.0 until a new release is available.
 The measurements above come from the working tree during development.
 They are separate from the installation checks on the release artifacts.
 See the [changelog](../CHANGELOG.md) and [upgrade guide](test-your-ai.md#upgrading-to-040).
-
-## Release checks
-
-- Review the changes, including new files, before creating a release commit.
-- Confirm CI on the reviewed revision and check both offline classifier jobs.
-  Run the release workflow manually to validate the distributions without publishing.
-- Before tagging, date the changelog and remove the review notice. Rebuild
-  and verify the final artifacts after any edits. The version tag must match
-  the package metadata. A matching tag push starts publication.
-- After publication, verify the package independently, update the Action
-  examples and demo pin, then confirm the demo workflow on its own repository.
-  Close issues individually against the verified fixes. A maintainer-owned
-  demo does not count as independent adoption.

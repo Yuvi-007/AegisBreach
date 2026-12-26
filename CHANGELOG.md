@@ -3,7 +3,7 @@
 Notable changes to the `aegisbreach` command and the prompt sets it ships.
 Dates are the day the version was tagged.
 
-## 0.4.0 — Unreleased
+## [0.4.0] - 2026-12-27
 
 ### Added
 
@@ -164,6 +164,7 @@ are from those runs and say so.
 First version of the installable command: `demo`, `init`, `test` and `list`,
 testing any JSON API described in `aegisbreach.toml`.
 
+[0.4.0]: https://github.com/Yuvi-007/AegisBreach/releases/tag/v0.4.0
 [0.3.0]: https://github.com/Yuvi-007/AegisBreach/releases/tag/v0.3.0
 [0.2.1]: https://github.com/Yuvi-007/AegisBreach/releases/tag/v0.2.1
 [0.2.0]: https://github.com/Yuvi-007/AegisBreach/releases/tag/v0.2.0
