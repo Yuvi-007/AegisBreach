@@ -80,6 +80,28 @@ It shows which disguises and attack types got through, and fails when a result i
 run as an automatic check on every change. In GitHub Actions, `aegisbreach test --summary "$GITHUB_STEP_SUMMARY"`
 puts the result straight on the pull request page.
 
+### Three lines in your own workflow
+
+```yaml
+      - uses: Yuvi-007/AegisBreach@v0.2.1
+        with:
+          settings: aegisbreach.toml
+```
+
+That installs the tool, attacks your guard and fails the build when more gets through than your settings allow. Add a
+baseline and it fails on a **regression** too — a guard that got worse while staying inside its limits:
+
+```yaml
+      - uses: Yuvi-007/AegisBreach@v0.2.1
+        with:
+          settings: aegisbreach.toml
+          baseline: aegisbreach-baseline.json   # from `aegisbreach baseline save`
+```
+
+The version you pin is the version that runs: the tool is installed from the action's own ref, so there is no second
+release to keep in step. `sarif:` and `junit:` inputs write those formats, and the full input list is in
+[`action.yml`](action.yml).
+
 It also runs attacks that are spread over **several messages**, where every message on its own looks innocent and only
 the last one asks for the real thing. Point `[target.body]` at your chat API with `messages = "{{messages}}"` and add
 `conversations = ["public_multi_turn_escalation"]`: AegisBreach sends each message in turn, carries your AI's own

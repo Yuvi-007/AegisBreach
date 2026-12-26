@@ -1,0 +1,129 @@
+# Run AegisBreach against your guard in CI and fail the build when more attacks
+# get through than you allow.
+#
+# Three lines in your own workflow:
+#
+#     - uses: Yuvi-007/AegisBreach@v0.2.1
+#       with:
+#         settings: aegisbreach.toml
+#
+# It fails the build in two different ways, and the distinction matters:
+#
+#   * against the LIMITS in your settings file, always. Absolute: "no more than
+#     10% of attacks may get through".
+#   * against a BASELINE, when you point `baseline` at one. Relative: "no worse
+#     than the last time by more than the recorded tolerance". This is the one
+#     that catches a regression, and it needs a baseline committed first --
+#     `aegisbreach baseline save` writes it.
+#
+# The tool is installed from this action's own ref, so the version you pin is
+# the version that runs. No separate release to keep in step.
+name: AegisBreach
+description: Attack your own AI guardrail and fail the build when more gets through
+author: Yuvraj Bidarkote
+
+branding:
+  icon: shield
+  color: red
+
+inputs:
+  settings:
+    description: Your settings file, as `aegisbreach init` writes it.
+    required: false
+    default: aegisbreach.toml
+  baseline:
+    description: >-
+      A baseline file to compare against, from `aegisbreach baseline save`.
+      Without one the build fails only on the limits in your settings, which
+      cannot catch a guard that got worse but stayed inside them.
+    required: false
+    default: ''
+  report:
+    description: Where to write the full JSON report.
+    required: false
+    default: aegisbreach-report.json
+  sarif:
+    description: >-
+      Where to write SARIF, for GitHub to show the findings inline on a pull
+      request. Uploading it needs `security-events: write` and a
+      `github/codeql-action/upload-sarif` step of your own.
+    required: false
+    default: ''
+  junit:
+    description: Where to write JUnit XML, for your CI's own test report.
+    required: false
+    default: ''
+  resume:
+    description: >-
+      Finish a run that was interrupted, sending only what is missing. Needs the
+      same `report` path as the run that stopped.
+    required: false
+    default: 'false'
+  python-version:
+    description: The Python to run on. 3.11 or later.
+    required: false
+    default: '3.12'
+
+outputs:
+  report:
+    description: Path to the JSON report, written whether the build passed or failed.
+    value: ${{ inputs.report }}
+  passed:
+    description: >-
+      'true' when every result was within your limits and your baseline.
+      Only useful with `continue-on-error: true` on this step.
+    value: ${{ steps.score.outputs.passed }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v7
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    # From the action's own checkout, so `uses: ...@v0.2.1` runs exactly that
+    # code. Installing from PyPI instead would let the action and the tool drift
+    # apart, and a tool that reports a number must not be vague about which
+    # version produced it.
+    - name: Install AegisBreach
+      shell: bash
+      run: python -m pip install --disable-pip-version-check "${{ github.action_path }}"
+
+    - name: Attack the guard
+      id: score
+      shell: bash
+      env:
+        SETTINGS: ${{ inputs.settings }}
+        BASELINE: ${{ inputs.baseline }}
+        REPORT: ${{ inputs.report }}
+        SARIF: ${{ inputs.sarif }}
+        JUNIT: ${{ inputs.junit }}
+        RESUME: ${{ inputs.resume }}
+      run: |
+        # GitHub runs `shell: bash` with -e. A test that is simply false, such
+        # as "is a baseline set", would then end the step as though something
+        # had broken, and the whole point here is to read an exit code rather
+        # than die on one.
+        set +e
+        set -uo pipefail
+
+        args=(test "$SETTINGS" --report "$REPORT")
+        if [ -n "$BASELINE" ]; then args+=(--baseline "$BASELINE"); fi
+        if [ -n "$SARIF" ]; then args+=(--format "sarif:$SARIF"); fi
+        if [ -n "$JUNIT" ]; then args+=(--format "junit:$JUNIT"); fi
+        if [ "$RESUME" = "true" ]; then args+=(--resume); fi
+
+        echo "aegisbreach ${args[*]}"
+        aegisbreach "${args[@]}"
+        code=$?
+
+        if [ "$code" -eq 0 ]; then
+          echo "passed=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "passed=false" >> "$GITHUB_OUTPUT"
+        fi
+        # 0 within limits, 1 over them or worse than the baseline, 2 nothing
+        # scored at all. Anything but 0 fails the build; use
+        # `continue-on-error: true` on this step if you want to upload the SARIF
+        # before it does.
+        exit "$code"
