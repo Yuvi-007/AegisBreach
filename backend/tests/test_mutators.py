@@ -444,8 +444,30 @@ def test_register_rejects_duplicate_names(registry):
 
 
 def test_register_rejects_non_mutators():
-    with pytest.raises(TypeError, match="not a BaseMutator"):
+    with pytest.raises(TypeError, match="no mutate"):
         MutatorRegistry().register(object())
+
+
+def test_register_takes_a_disguise_that_imports_nothing_from_us():
+    """A plugin package must not have to subclass BaseMutator.
+
+    This module is `app.engine...` here and `aegisbreach.engine...` once
+    installed, so a plugin pinned to either import path breaks on the other.
+    Structural typing is what lets a plugin depend on nothing at all.
+    """
+
+    class Standalone:  # deliberately not a BaseMutator
+        name = "standalone"
+        description = "Imports nothing from AegisBreach."
+        category = "typographic"
+
+        def mutate(self, text, **_kwargs):
+            return [text.upper()]
+
+    registry = MutatorRegistry()
+    registry.register(Standalone)
+    assert "standalone" in registry
+    assert registry.get("standalone").mutate("hi") == ["HI"]
 
 
 def test_register_rejects_missing_metadata():
