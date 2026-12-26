@@ -95,13 +95,30 @@ def write_pin(path: Path, which: str, rows) -> None:
     body["sets"][which] = {"label": label, **figures(rows)}
     body["format"] = FORMAT
     body["measured_on"] = datetime.now(UTC).date().isoformat()
-    body["provenance"] = "measured"
     body["rules_digest"] = rules_digest()
     body.pop("transcribed_from", None)
-    body["note"] = (
-        f"The {which} figures were measured by scripts/score_judge.py. Any set still marked as "
-        "transcribed was taken from docs/judging.md instead."
-    )
+
+    # Each set records how it was got, because one run can only speak for one of
+    # them. The file as a whole is "measured" only once no set is still
+    # transcribed; until then it is "part measured", and the note names which.
+    #
+    # The note used to say only which set this run wrote, which read as though
+    # every other set were still transcribed even after they had all been
+    # measured. Found by measuring both and reading the file afterwards.
+    body["sets"][which]["provenance"] = "measured"
+    how = {name: part.get("provenance", "transcribed") for name, part in body["sets"].items()}
+    left = sorted(name for name, p in how.items() if p != "measured")
+    body["provenance"] = "measured" if not left else "part measured"
+    if left:
+        body["note"] = (
+            f"Measured by scripts/score_judge.py, except {', '.join(left)}, still taken "
+            "from docs/judging.md."
+        )
+    else:
+        body["note"] = (
+            "Every set here was measured by scripts/score_judge.py against the collections "
+            "named in docs/judging.md, not transcribed from it."
+        )
     path.write_text(json.dumps(body, indent=2) + "\n", encoding="utf-8", newline="\n")
     print(f"\nWrote {which} to {path}: {body['sets'][which]}")
 

@@ -62,6 +62,7 @@ def main(argv: list[str]) -> int:
         print(__doc__)
         return 2
     folder, out = Path(argv[1]), Path(argv[2])
+    out.mkdir(parents=True, exist_ok=True)  # it used to fail here after reading everything
     rows = collect(folder)
 
     seen: set[str] = set()
