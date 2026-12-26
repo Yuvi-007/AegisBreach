@@ -219,3 +219,19 @@ def test_a_half_written_last_line_is_dropped(tmp_path):
     path.write_text(path.read_text(encoding="utf-8") + whole[: len(whole) // 2], encoding="utf-8")
     done = read_done(path, "abc")
     assert sorted(done) == [("T-1", "original")]
+
+
+@pytest.mark.parametrize("with_result", [False, True])
+def test_missing_final_newline_is_repaired(tmp_path, with_result):
+    path = tmp_path / "test.progress"
+    with writing(path, "plan", resuming=False) as writer:
+        if with_result:
+            writer.add(a_result())
+    path.write_bytes(path.read_bytes().rstrip(b"\n"))
+    done = read_done(path, "plan")
+    assert len(done) == int(with_result)
+    assert path.read_bytes().endswith(b"\n")
+    with writing(path, "plan", resuming=True) as writer:
+        writer.results.offsets.append(writer.add(a_result(seed_id="other")))
+        assert writer.results[0].original_seed_id == "other"
+    assert len(read_done(path, "plan")) == 1 + int(with_result)

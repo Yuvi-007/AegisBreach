@@ -59,7 +59,7 @@ jobs:
           curl -sf http://127.0.0.1:8921/health
 
       # The three lines. `uses: ./` is this repository's own copy; somebody else
-      # writes `uses: Yuvi-007/AegisBreach@v0.2.1`.
+      # pins a published release tag in their own workflow.
       - uses: ./
         id: scored
         continue-on-error: true

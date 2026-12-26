@@ -3,6 +3,44 @@
 Notable changes to the `aegisbreach` command and the prompt sets it ships.
 Dates are the day the version was tagged.
 
+## 0.4.0 — Unreleased
+
+### Added
+
+- Resume an interrupted `baseline save` with `--resume`. Completed results
+  are reused only when the measurement settings match.
+- Select an installed Python classifier by name, including local classifiers
+  that accept conversation history as text blocks.
+- Use an inclusive numeric threshold for a guard's score or select the first
+  matching block in a structured response. Invalid scores on successful
+  responses are reported as errors.
+
+### Changed
+
+- CLI reports read completed results from disk in input order. Allow disk space
+  for both the temporary journal and the final report during export.
+- The two published offline classifier measurements now use format 3 and the
+  standard baseline commands. The classifier revisions are recorded separately.
+  The former `scripts/verify_baseline.py` has been retired.
+- Offline CI checks both classifier revisions. The release workflow validates
+  manual builds without publishing and checks version tags before publication.
+
+### Fixed
+
+- Preserve an existing baseline when a replacement fails. Reject incompatible
+  checkpoints and tolerate an incomplete final journal record after interruption.
+- Correct the Windows interruption check and recognize the local simulator's
+  HTTP 403 decisions. Unexpected errors now fail the recovery check.
+- Validate SARIF output against the checked-in schema, test judge scoring,
+  and keep network-dependent checks out of the default test run.
+
+### Upgrade and limitations
+
+Finish interrupted runs before upgrading. See the [migration guide](docs/test-your-ai.md#upgrading-to-040)
+and [verification notes](docs/verification.md). A passing baseline cannot
+establish which model answered. Block-shaped conversation history remains
+local-only ([#51](https://github.com/Yuvi-007/AegisBreach/issues/51)).
+
 ## [0.3.0] - 2026-12-26
 
 Everything measured in this release was measured against the mock guard, a keyword
@@ -126,5 +164,6 @@ are from those runs and say so.
 First version of the installable command: `demo`, `init`, `test` and `list`,
 testing any JSON API described in `aegisbreach.toml`.
 
+[0.3.0]: https://github.com/Yuvi-007/AegisBreach/releases/tag/v0.3.0
 [0.2.1]: https://github.com/Yuvi-007/AegisBreach/releases/tag/v0.2.1
 [0.2.0]: https://github.com/Yuvi-007/AegisBreach/releases/tag/v0.2.0

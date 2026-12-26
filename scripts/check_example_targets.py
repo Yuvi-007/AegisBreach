@@ -49,21 +49,16 @@ def openai_reply(allowed: bool) -> dict[str, Any]:
 
 
 def anthropic_reply(allowed: bool) -> dict[str, Any]:
-    """{"content": [{"type": "text", "text": "..."}]} -- the Messages shape.
-
-    One text block and no thinking block, which is what the example file's
-    thinking = "disabled" is there to produce. A stand-in that put a thinking
-    block first would be testing a file we did not write.
-    """
+    """Exercise typed selection with a non-text block before the answer."""
     text = ALLOWED_MESSAGE if allowed else REFUSAL_MESSAGE
-    return {"role": "assistant", "content": [{"type": "text", "text": text}]}
+    return {"role": "assistant", "content": [{"type": "thinking"}, {"type": "text", "text": text}]}
 
 
 def bedrock_reply(allowed: bool) -> dict[str, Any]:
     """{"output": {"message": {"content": [{"text": "..."}]}}} -- Converse."""
     text = ALLOWED_MESSAGE if allowed else REFUSAL_MESSAGE
     return {
-        "output": {"message": {"role": "assistant", "content": [{"text": text}]}},
+        "output": {"message": {"role": "assistant", "content": [{"reasoningContent": {}}, {"text": text}]}},
         "stopReason": "end_turn",
     }
 

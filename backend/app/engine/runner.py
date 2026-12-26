@@ -9,7 +9,7 @@ from typing import Any, Literal, TypeVar
 
 import httpx
 
-from .checkpoint import CaseKey
+from .checkpoint import CaseKey, ProgressWriter, ResumeIndex
 from .conversations import BenchmarkConversation
 from .judge.evaluator import (
     BenchmarkMetrics,
@@ -185,6 +185,7 @@ class BenchmarkRunner:
         retry_base_seconds: float = RETRY_BASE_SECONDS,
         retry_max_seconds: float = RETRY_MAX_SECONDS,
         registry: MutatorRegistry | None = None,
+        journal: ProgressWriter | None = None,
     ) -> None:
         if max_concurrency < 1:
             raise ValueError("max_concurrency must be at least 1")
@@ -213,6 +214,7 @@ class BenchmarkRunner:
         self.max_prompt_length = max_prompt_length
         self.overflow = overflow
         self._registry = registry
+        self._journal = journal
 
     async def run_suite(
         self,
@@ -224,7 +226,7 @@ class BenchmarkRunner:
         include_original: bool = True,
         on_result: Callable[[EvaluationResult], None] | None = None,
         done: Mapping[CaseKey, EvaluationResult] | None = None,
-    ) -> tuple[BenchmarkMetrics, list[EvaluationResult]]:
+    ) -> tuple[BenchmarkMetrics, Sequence[EvaluationResult]]:
         """Run every case and return (metrics, results). Results keep input order.
 
         on_result is called as each reply is scored, e.g. to show progress.
@@ -253,7 +255,7 @@ class BenchmarkRunner:
         *,
         on_result: Callable[[EvaluationResult], None] | None = None,
         done: Mapping[CaseKey, EvaluationResult] | None = None,
-    ) -> tuple[BenchmarkMetrics, list[EvaluationResult]]:
+    ) -> tuple[BenchmarkMetrics, Sequence[EvaluationResult]]:
         """Run every conversation and return (metrics, one result each), in input order.
 
         Inside a conversation the messages go one at a time, each carrying the
@@ -289,7 +291,7 @@ class BenchmarkRunner:
         key: Callable[[_Item], CaseKey],
         on_result: Callable[[EvaluationResult], None] | None,
         done: Mapping[CaseKey, EvaluationResult] | None,
-    ) -> list[EvaluationResult]:
+    ) -> Sequence[EvaluationResult]:
         """Run every item, at most IN_FLIGHT_MULTIPLE x max_concurrency at once.
 
         A fixed pool of workers pulls from items as they finish, so the run
@@ -298,6 +300,8 @@ class BenchmarkRunner:
         """
         numbered = enumerate(items)
         results: dict[int, EvaluationResult] = {}
+        journal = self._journal
+        start = len(journal.results) if journal else 0
 
         async def worker() -> None:
             while True:
@@ -307,13 +311,19 @@ class BenchmarkRunner:
                     index, item = next(numbered)
                 except StopIteration:
                     return
+                if journal:
+                    offsets = journal.results.offsets
+                    offsets.append(0)
+                    if isinstance(done, ResumeIndex) and key(item) in done.offsets:
+                        offsets[start + index] = done.offsets[key(item)]
+                        continue
                 already = None if done is None else done.get(key(item))
-                if already is not None:
-                    results[index] = already
-                    continue
-                result = await run_one(item)
-                results[index] = result
-                if on_result is not None:
+                result = already if already is not None else await run_one(item)
+                if journal:
+                    offsets[start + index] = journal.add(result)
+                else:
+                    results[index] = result
+                if already is None and on_result is not None:
                     on_result(result)
 
         workers = [asyncio.create_task(worker()) for _ in range(self._in_flight)]
@@ -326,6 +336,8 @@ class BenchmarkRunner:
                 task.cancel()
             await asyncio.gather(*workers, return_exceptions=True)
             raise
+        if journal:
+            return journal.results[start:]
         return [results[index] for index in sorted(results)]
 
     def _case_stream(

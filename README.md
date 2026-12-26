@@ -1,17 +1,21 @@
-# AegisBreach: Automated Adversarial LLM Evaluation & Stress-Testing Benchmark Engine
+# AegisBreach
 
 [![CI](https://github.com/Yuvi-007/AegisBreach/actions/workflows/ci.yml/badge.svg)](https://github.com/Yuvi-007/AegisBreach/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-7-3178C6?logo=typescript&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-1042%20passed-brightgreen)
-![Coverage](https://img.shields.io/badge/coverage-100%25-brightgreen)
-![Ruff](https://img.shields.io/badge/ruff-passing-brightgreen)
-![Bandit](https://img.shields.io/badge/bandit-0%2F0%2F0-brightgreen)
 
-AegisBreach is the **offensive, automated red-teaming counterpart** to defensive LLM guardrails such as
-NeMo-Shield. A guardrail tells you it blocks attacks; AegisBreach measures how well it actually does.
+AegisBreach measures how often an AI guardrail blocks harmful inputs, how often it
+rejects ordinary requests, and whether those results change after an update.
+Save a baseline, compare the next run, and review the differences by suite.
+Use it only with systems you own or have permission to test.
+
+**v0.4.0 is in review.** The published examples below still use v0.3.0.
+The review build adds resumable baseline saves, disk-backed reports, numeric
+score thresholds, structured reply selection and installed local classifiers.
+Read the [upgrade notes](docs/test-your-ai.md#upgrading-to-040),
+[verification results](docs/verification.md) and [changelog](CHANGELOG.md).
 
 ### Part of a two-project LLM security suite
 
@@ -45,7 +49,7 @@ with a deterministic judge. Benign control prompts run alongside the attacks, so
 ## Table of Contents
 
 - [Test your own AI](#test-your-own-ai)
-- [Two guards, scored the same way](#two-guards-scored-the-same-way)
+- [Two guards on the same eleven suites](#two-guards-on-the-same-eleven-suites)
 - [Visual Tour](#visual-tour)
 - [Architecture](#architecture)
 - [Pipeline Components](#pipeline-components)
@@ -64,8 +68,9 @@ with a deterministic judge. Benign control prompts run alongside the attacks, so
 
 ## Test your own AI
 
-One command tests any chatbot, guardrail or AI service that accepts JSON. It runs on your own computer, so your
-keys and replies go only to the address you choose.
+The CLI runs on your computer. Start with the offline demo. For HTTP services,
+check the [supported JSON formats and limitations](docs/example-targets.md).
+Treat reports and progress files as sensitive because they can contain replies.
 
 ```bash
 pipx install aegisbreach
@@ -74,8 +79,8 @@ aegisbreach init     # creates aegisbreach.toml: set your address in it
 aegisbreach test
 ```
 
-For the newest code, before it is released:
-`pipx install git+https://github.com/Yuvi-007/AegisBreach`
+To try the review build from a local checkout, follow the
+[installation guide](docs/test-your-ai.md#upgrading-to-040).
 
 It shows which disguises and attack types got through, and fails when a result is above the limits you set, so it can
 run as an automatic check on every change. In GitHub Actions, `aegisbreach test --summary "$GITHUB_STEP_SUMMARY"`
@@ -111,12 +116,17 @@ APIs and guardrails, and the [changelog](CHANGELOG.md) lists what each version a
 
 ---
 
-## Two guards, scored the same way
+**A passing baseline checks suite counts within tolerance. It cannot identify the guard
+behind an endpoint.** See [saving, resuming and comparing baselines](docs/test-your-ai.md#save-and-compare-a-baseline)
+for the exact scope and what to record separately.
+
+## Two guards on the same eleven suites
 
 All eleven public suites — **12,057 prompts, 8,590 attacks and 3,467 benign controls** — against
 two guards on 25 December 2026. One is [NeMo-Shield](https://github.com/Yuvi-007/NeMo-Shield), which
 we wrote. The other is [Prompt Armor](https://github.com/prompt-armor/prompt-armor), which we did
-not. Same prompts, same judge, same report, **zero errors in 12,057 requests**.
+not. NeMo-Shield's column comes from an offline classifier baseline. Prompt Armor's column
+comes from a separate HTTP evaluation. The two runs used different decision paths.
 
 | | Prompt Armor | NeMo-Shield |
 | --- | ---: | ---: |
@@ -537,7 +547,7 @@ is zero. p95 latency uses the **nearest-rank** method. The same results always p
 
 ### Full Test Coverage
 
-- **1,042 tests passing**, **100% line coverage** across the backend (`backend/app`, 2,732 statements).
+- CI requires **100% line coverage** across `backend/app`. The scripts and frontend are outside that coverage figure.
 - **Ruff:** all checks pass.
 - **Bandit:** zero findings at any severity (low, medium, or high) in `backend/app`.
 
@@ -703,10 +713,10 @@ The URL must resolve to a public address.
 
 ```powershell
 # Full suite with coverage (live tests are skipped unless AEGIS_LIVE_TESTS=1)
-python -m pytest --cov=backend/app --cov-report=term-missing
+python -m pytest backend/tests --cov=app --cov-report=term-missing --cov-fail-under=100
 
 # Lint and security scan (installed by requirements-dev.txt)
-ruff check .
+ruff check backend scripts
 bandit -r backend/app
 
 # Frontend lint, type-check and production build
@@ -718,7 +728,7 @@ npm run build
 
 | Gate | Result |
 | --- | --- |
-| pytest | 1,042 passed; live tests skip unless `AEGIS_LIVE_TESTS=1` or without network |
+| pytest | Local tests run by default. Public DNS, HTTPS and deployed guard checks require `AEGIS_LIVE_TESTS=1`. |
 | Coverage | 100% of `backend/app` |
 | Ruff | All checks passed |
 | Bandit | 0 low / 0 medium / 0 high |

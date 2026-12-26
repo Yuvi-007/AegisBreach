@@ -60,6 +60,10 @@ reply = "reply"
 allow_private = true
 body = {{ message = "{{{{prompt}}}}" }}
 
+[blocked]
+# The loopback guard returns 403 for policy decisions.
+statuses = [403]
+
 [test]
 suites = [{", ".join(f'"{name}"' for name in SUITES)}]
 concurrency = {concurrency}
@@ -71,7 +75,7 @@ max_prompts = {prompts}
 # filter blocks plenty of harmless prompts, and that is not what is on trial.
 bypassed = 100
 wrongly_blocked = 100
-errors = 100
+errors = 0
 ''',
         encoding="utf-8",
     )
@@ -104,7 +108,23 @@ def run_until(args: list[str], progress: Path, wanted: int, limit: float) -> int
         if proc.poll() is not None:
             break
         time.sleep(0.05)
-    proc.kill()  # no cleanup, no finally, no flush on the way out
+    if sys.platform == "win32" and proc.poll() is None:
+        # The venv launcher can have a child interpreter still writing the journal.
+        stopped = subprocess.run(["taskkill.exe", "/PID", str(proc.pid), "/T", "/F"],
+                                 check=False, capture_output=True)
+        # The launcher can exit when its interpreter dies, before taskkill
+        # reaches the launcher. Only accept that race after verifying exit
+        # and EOF on the pipe inherited by the interpreter.
+        if stopped.returncode:
+            try:
+                proc.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                stopped.check_returncode()
+            if not progress.exists() or proc.returncode == 0:
+                stopped.check_returncode()
+            return max(survived, 0)
+    else:
+        proc.kill()  # no cleanup, no finally, no flush on the way out
     proc.communicate()
     return max(survived, 0)
 
@@ -153,7 +173,7 @@ def main() -> int:
     # defaulted to 64 from the day it was written, so the gate could never run
     # on its own defaults: the recorded run must have been given an explicit
     # value. Found on 26 December 2026, by re-running it.
-    parser.add_argument("--concurrency", type=int, default=50)
+    parser.add_argument("--concurrency", type=int, default=16 if sys.platform == "win32" else 50)
     parser.add_argument("--port", type=int, default=8911)
     parser.add_argument("--timeout", type=float, default=1800, help="seconds for any one run")
     parser.add_argument("--work", type=Path, default=ROOT / ".gate", help="where reports are written")
@@ -164,6 +184,8 @@ def main() -> int:
         Faults(throttle=0.2, server_error=0.1, drop=0.1, seed="phase-1-gate"),
     )
 
+    # The CLI subprocess starts in backend/, not in the caller's working directory.
+    args.work = args.work.resolve()
     args.work.mkdir(parents=True, exist_ok=True)
     whole, part = args.work / "whole.json", args.work / "part.json"
     for leftover in (whole, part, Path(f"{whole}.progress"), Path(f"{part}.progress")):
@@ -177,8 +199,8 @@ def main() -> int:
     try:
         started = time.perf_counter()
         code, out = run(command(settings, whole))
-        if not whole.exists():
-            print(f"   FAILED: the uninterrupted run wrote no report (exit {code})")
+        if code or not whole.exists():
+            print(f"   FAILED: check the uninterrupted run and report (exit {code})")
             print("\n".join(f"   | {line}" for line in out.splitlines()[-25:]))
             return 1
         sent = json.loads(whole.read_text(encoding="utf-8"))["metrics"]["total_prompts"]
@@ -210,8 +232,8 @@ def main() -> int:
         print(f"3. Resumed once: exit {code}, {time.perf_counter() - started:.0f}s")
         print(f"   {resumed.split(', from')[0]}")
 
-        if not part.exists():
-            print("   FAILED: the resumed run wrote no report")
+        if code or not part.exists():
+            print(f"   FAILED: check the resumed run and report (exit {code})")
             return 1
         if Path(str(part) + ".progress").exists():
             print("   FAILED: the progress file outlived the report")

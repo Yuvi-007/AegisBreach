@@ -1,5 +1,6 @@
 """Tests for DNS pinning (Module 1.1): the client connects only to checked IPs."""
 
+import os
 import socket
 
 import httpcore
@@ -296,6 +297,7 @@ async def test_safe_client_blocks_local_targets_end_to_end(url):
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(os.getenv("AEGIS_LIVE_TESTS") != "1", reason="Opt-in live HTTPS check")
 async def test_safe_client_live_public_request():
     """Real HTTPS request through the pinned transport; skipped without network."""
     async with create_safe_client(timeout=20.0) as client:

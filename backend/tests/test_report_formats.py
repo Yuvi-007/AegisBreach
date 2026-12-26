@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import json
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 import pytest
+from jsonschema import Draft4Validator
 
 from app import report_formats
 from app.engine.judge.evaluator import (
@@ -122,6 +124,20 @@ def _sarif(metrics, results, limits=LIMITS):
         metrics, results, limits,
         target="http://x/", settings_file="aegisbreach.toml", version="9.9.9",
     )
+
+
+@pytest.mark.parametrize("through", [0, 9])
+def test_sarif_conforms_to_oasis_schema(through):
+    # OASIS sarif-spec, sarif-2.1/schema/sarif-schema-2.1.0.json
+    # Unmodified Git blob 0f58372b548f60c84d20fca77687435e71b3b3a3.
+    path = Path(__file__).parent / "fixtures" / "sarif-schema-2.1.0.json"
+    schema = json.loads(path.read_bytes())
+    Draft4Validator.check_schema(schema)
+    metrics, results = _run(through=through, defended=10 - through, benign_ok=10, wrongly=0)
+    validator = Draft4Validator(schema)
+    report = _sarif(metrics, results)
+    validator.validate(report)
+    assert not validator.is_valid({**report, "version": "invalid"})
 
 
 def test_sarif_meets_what_github_requires_of_it():

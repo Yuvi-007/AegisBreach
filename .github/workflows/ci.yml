@@ -45,7 +45,15 @@ jobs:
           pip-audit -r requirements-dev.txt
 
       - name: Pytest (100% coverage required)
-        run: python -m pytest --cov=app --cov-report=term-missing --cov-fail-under=100
+        run: python -m pytest -ra --durations=10 --junitxml=pytest-results.xml --cov=app --cov-report=term-missing --cov-fail-under=100
+
+      - name: Preserve failing test names and durations
+        if: failure() && hashFiles('pytest-results.xml') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: failed-backend-tests
+          path: pytest-results.xml
+          retention-days: 7
 
   command:
     # Proves the command installs and runs on every Python version pyproject.toml allows.
@@ -55,7 +63,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.11", "3.12", "3.13"]
+        python: ["3.11", "3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@v7
 

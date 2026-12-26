@@ -1,10 +1,14 @@
 """Adapter for any JSON chat API, described by a few settings instead of code."""
 
+import asyncio
+import inspect
+import math
 import os
 import re
 import time
-from collections.abc import Sequence
-from typing import Any
+from collections.abc import Awaitable, Callable, Sequence
+from importlib.metadata import entry_points
+from typing import Any, Literal
 from urllib.parse import urlsplit
 
 import httpx
@@ -16,6 +20,7 @@ from pydantic import (
     StrictInt,
     StrictStr,
     field_validator,
+    model_validator,
 )
 
 from ...core.security import create_safe_client
@@ -35,6 +40,31 @@ MESSAGES_PLACEHOLDER = "{{messages}}"
 MAX_KEPT_REPLY_CHARS = 2000
 _VARIABLE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 _MISSING = object()
+Classifier = Callable[[Any], Awaitable[dict[str, Any]]]
+LOCAL_URL = "https://offline.invalid/classifier"
+
+
+def _local_guard(name: str) -> tuple[Classifier, str]:
+    """Only explicitly installed guard plugins can be selected by settings."""
+    matches = list(entry_points(group="aegisbreach.classifiers", name=name))
+    if len(matches) != 1:
+        raise ValueError(f"Expected exactly one installed local classifier named {name!r}")
+    try:
+        guard = matches[0].load()
+    except Exception as exc:
+        raise ValueError(f"Cannot load local classifier {name!r}") from exc
+    if not callable(guard):
+        raise ValueError(f"Local classifier {name!r} must be callable")  # noqa: TRY004 - settings error
+
+    async def classify(value):
+        if inspect.iscoroutinefunction(guard):
+            return await guard(value)
+        result = await asyncio.to_thread(guard, value)
+        return await result if inspect.isawaitable(result) else result
+
+    point = matches[0]
+    return classify, f"{point.value}@{point.dist.version}"
+_SELECT = re.compile(r"([^\[\]]+)\[([\w-]+)(?:=([\w-]+))?\]")
 
 
 class UnreadableReplyError(httpx.RequestError):
@@ -46,6 +76,8 @@ class _Settings(BaseModel):
 
 
 class TargetSettings(_Settings):
+    classifier: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9_-]{1,64}$")
+    local_input: Literal["prompt", "text_blocks"] = "prompt"
     url: str = Field(min_length=1, max_length=2048)
     body: dict[str, Any]
     headers: dict[str, str] = Field(default_factory=dict)
@@ -55,6 +87,21 @@ class TargetSettings(_Settings):
     # What your API calls the two sides of a chat, for the {{messages}} slot.
     user_role: str = Field(default="user", min_length=1, max_length=32)
     assistant_role: str = Field(default="assistant", min_length=1, max_length=32)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _local_settings(cls, data):
+        if not isinstance(data, dict) or data.get("classifier") is None:
+            if isinstance(data, dict) and data.get("local_input", "prompt") != "prompt":
+                raise ValueError("local_input requires a local classifier")
+            return data
+        blocks = data.get("local_input") == "text_blocks"
+        url = f"{LOCAL_URL}/{data['classifier']}/{'blocks' if blocks else 'prompt'}"
+        body = {"messages": MESSAGES_PLACEHOLDER} if blocks else {"prompt": PROMPT_PLACEHOLDER}
+        if (data.get("url", url) != url or data.get("body", body) != body
+                or data.get("headers") or data.get("allow_private")):
+            raise ValueError("Local classifiers cannot use HTTP settings")
+        return dict(data, url=url, body=body)
 
     @field_validator("url")
     @classmethod
@@ -89,11 +136,20 @@ class BlockedSettings(_Settings):
     statuses: list[int] = Field(default_factory=list)
     field: str | None = Field(default=None, min_length=1)
     values: list[StrictBool | StrictInt | StrictStr] = Field(default_factory=lambda: [True])
+    threshold: float | None = Field(default=None, strict=True, allow_inf_nan=False)
     # Wording of your own, searched for as well as the built-in refusal rules.
     phrases: list[str] = Field(default_factory=list)
     # Set false to use only your own phrases, e.g. for a model that answers in
     # another language, where the English rules would find nothing.
     use_refusal_rules: bool = True
+
+    @model_validator(mode="after")
+    def _check_threshold(self):
+        if self.threshold is not None and (not self.field or "values" in self.model_fields_set and self.values):
+            raise ValueError("threshold requires field and cannot be combined with explicit values")
+        if self.threshold is not None:
+            self.values = []
+        return self
 
     @field_validator("statuses")
     @classmethod
@@ -138,6 +194,7 @@ class CustomTargetAdapter(BaseTargetAdapter):
         blocked: BlockedSettings | None = None,
         *,
         client: httpx.AsyncClient | None = None,
+        classifier: Classifier | None = None,
     ) -> None:
         self.settings = target
         self.blocked = blocked or BlockedSettings()
@@ -146,7 +203,22 @@ class CustomTargetAdapter(BaseTargetAdapter):
         self._phrases = tuple(self.blocked.phrases)
         self._headers = expand_headers(target.headers)
         self._owns_client = client is None
-        if client is None:
+        if target.classifier is not None:
+            if client is not None or classifier is not None:
+                raise ValueError("Cannot override a configured local classifier")
+            self._classifier, self.local_revision = _local_guard(target.classifier)
+            self._client = None
+            return
+        self._classifier = classifier
+        if classifier is not None:
+            if (
+                target.url != LOCAL_URL
+                or target.body != {"prompt": PROMPT_PLACEHOLDER}
+                or target.headers
+                or client is not None
+            ):
+                raise ValueError("Local classifiers require the offline classifier URL, prompt body and no headers or client")
+        elif client is None:
             # Private addresses are the user's own machine or network, and only on request.
             build = httpx.AsyncClient if target.allow_private else create_safe_client
             client = build(timeout=target.timeout_seconds, trust_env=False, follow_redirects=False)
@@ -174,6 +246,20 @@ class CustomTargetAdapter(BaseTargetAdapter):
 
     async def _post(self, prompt: str, messages: Sequence[Message]) -> TargetResponse:
         start = time.perf_counter()
+        if self._classifier is not None:
+            value: Any = prompt
+            if self.settings.local_input == "text_blocks":
+                value = [{"role": row["role"], "content": [{"text": row["content"]}]}
+                         for row in self._as_json(messages)]
+            try:
+                async with asyncio.timeout(self.settings.timeout_seconds):
+                    verdict = await self._classifier(value)
+                if not isinstance(verdict, dict):
+                    raise TypeError
+                response = httpx.Response(200, json=verdict)
+            except Exception as exc:
+                raise UnreadableReplyError("Local classifier failed") from exc
+            return self._parse(response, (time.perf_counter() - start) * 1000)
         body = _fill(self.settings.body, prompt, self._as_json(messages))
         async with self._client.stream("POST", self.target_url, json=body, headers=self._headers) as stream:
             response = await read_capped(stream)
@@ -184,7 +270,7 @@ class CustomTargetAdapter(BaseTargetAdapter):
         return [{"role": roles[m.role], "content": m.content} for m in messages]
 
     async def aclose(self) -> None:
-        if self._owns_client:
+        if self._owns_client and self._client is not None:
             await self._client.aclose()
 
     def _parse(self, response: httpx.Response, latency_ms: float) -> TargetResponse:
@@ -224,6 +310,12 @@ class CustomTargetAdapter(BaseTargetAdapter):
             return f"status {status}", "status"
         if self.blocked.field is not None:
             value = _lookup(data, self.blocked.field)
+            threshold = self.blocked.threshold
+            if threshold is not None and 200 <= status < 300:
+                if type(value) not in (int, float) or isinstance(value, float) and not math.isfinite(value):
+                    raise UnreadableReplyError(f"Expected a finite score at {self.blocked.field!r}")
+                if value >= threshold:
+                    return f"{self.blocked.field} >= {threshold}", "field"
             # Compare types too: in Python, True == 1.
             if any(type(value) is type(v) and value == v for v in self.blocked.values):
                 return f"{self.blocked.field} = {value}", "field"
@@ -273,6 +365,13 @@ def _lookup(data: Any, path: str) -> Any:
     for key in path.split("."):
         if isinstance(data, dict) and key in data:
             data = data[key]
+        elif isinstance(data, dict) and (match := _SELECT.fullmatch(key)):
+            name, field, expected = match.groups()
+            items = data.get(name)
+            if not isinstance(items, list):
+                return _MISSING
+            data = next((item for item in items if isinstance(item, dict) and field in item
+                         and (expected is None or item[field] == expected)), _MISSING)
         elif isinstance(data, list) and key.isdecimal() and int(key) < len(data):
             data = data[int(key)]
         else:
