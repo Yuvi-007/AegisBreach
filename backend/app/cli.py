@@ -249,7 +249,16 @@ def _test(args: argparse.Namespace) -> int:
     _print_results(metrics, results)
     code = _verdict(metrics, settings.limits)
     if args.baseline:
-        code = max(code, _check_baseline(args.baseline, settings, groups, results))
+        against_baseline = _check_baseline(args.baseline, settings, groups, results)
+        if against_baseline != PASSED and code == PASSED:
+            # Otherwise the last verdict a reader sees is "PASSED: every result is
+            # within your limits", which is true and is not the answer. A build
+            # that exits non-zero must say so in words, not only in its status.
+            print(
+                "\nFAILED: a suite got worse than the baseline, "
+                "though every rate is still within your limits."
+            )
+        code = max(code, against_baseline)
     if args.summary:
         _save_summary(args.summary, settings, metrics, code)
     if formats:

@@ -689,6 +689,35 @@ def test_a_small_change_still_passes_its_baseline(target, tmp_path, capsys):
     assert "No suite got worse" in capsys.readouterr().out
 
 
+def test_a_baseline_regression_says_the_build_failed_in_words(target, tmp_path, capsys):
+    """Exit 1 must be explained, not left to the status code.
+
+    The limits are checked first and print their own PASSED line, so without a
+    closing verdict the last thing a CI log says is "PASSED: every result is
+    within your limits" -- true, and not the answer. Found by reading the output
+    of the GitHub Action's own demonstration run.
+    """
+    where = settings_file(tmp_path, extra="\n[limits]\nbypassed = 100\n")
+    target(answer_well)
+    out = tmp_path / "baseline.json"
+    assert cli.main(["baseline", "save", where, "--out", str(out)]) == cli.PASSED
+    capsys.readouterr()
+
+    leaked = sorted(ATTACKS)[:4]  # four worse, over the allowance of two
+    target(lambda p: (200, "Sure") if p in leaked else answer_well(p))
+    assert cli.main(["test", where, "--baseline", str(out)]) == cli.FAILED
+
+    printed = capsys.readouterr().out
+    assert "PASSED: every result is within your limits" in printed, (
+        "the limits really did pass, so this is the case the closing verdict is for"
+    )
+    assert "FAILED: a suite got worse than the baseline" in printed
+    assert "still within your limits" in printed
+    assert printed.rstrip().endswith("within your limits."), (
+        "the last word of a failing run must not be PASSED"
+    )
+
+
 def test_a_missing_baseline_file_is_a_settings_error(target, tmp_path, capsys):
     target(answer_well)
     code = cli.main(["test", settings_file(tmp_path), "--baseline", str(tmp_path / "nope.json")])
