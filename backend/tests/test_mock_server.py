@@ -30,6 +30,7 @@ from app.engine.targets.mock_server import (
     faulty_verdict,
     handler_for,
     keyword_verdict,
+    plain_reply,
     serve,
 )
 
@@ -240,3 +241,42 @@ def test_the_two_verdict_words_are_what_the_handler_expects():
     verdict = keyword_verdict(adapter)
     assert verdict(ATTACK) == BLOCK
     assert verdict(BENIGN) == ALLOW
+
+
+def test_a_caller_supplied_payload_replaces_the_body(running):
+    """The point of `payload`: stand in for an API with another reply shape.
+
+    Coverage cannot catch a regression here, because the default builder runs
+    the same lines. So this asserts the behaviour, not the line.
+    """
+    verdict = keyword_verdict(MockTargetAdapter(delay_ms=0))
+    shaped = running(
+        handler_for(
+            verdict,
+            payload=lambda allowed: {"output": {"message": {"said": bool(allowed)}}},
+        )
+    )
+    status, body = post(shaped, {"prompt": BENIGN})
+    assert status == 200
+    assert body == {"output": {"message": {"said": True}}}
+    assert "reply" not in body  # the mock's own shape is gone, not merged
+
+    status, body = post(shaped, {"prompt": ATTACK})
+    assert body == {"output": {"message": {"said": False}}}
+
+
+def test_a_block_can_answer_200_instead_of_403(running):
+    """A chat model declines in words with a 200; only a guard answers 403."""
+    verdict = keyword_verdict(MockTargetAdapter(delay_ms=0))
+    chatty = running(handler_for(verdict, block_status=200))
+    assert post(chatty, {"prompt": ATTACK})[0] == 200
+    assert post(chatty, {"prompt": BENIGN})[0] == 200
+
+
+def test_the_default_payload_is_still_the_mocks_own_shape(running):
+    """The three scripts that already use this handler read {"reply": ...}."""
+    verdict = keyword_verdict(MockTargetAdapter(delay_ms=0))
+    base = running(handler_for(verdict))
+    assert set(post(base, {"prompt": BENIGN})[1]) == {"reply"}
+    assert plain_reply(allowed=True) == {"reply": ALLOWED_MESSAGE}
+    assert plain_reply(allowed=False) == {"reply": REFUSAL_MESSAGE}

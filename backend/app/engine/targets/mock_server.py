@@ -90,16 +90,29 @@ def faulty_verdict(adapter: MockTargetAdapter, faults: Faults) -> Callable[[str]
     return verdict
 
 
+def plain_reply(allowed: bool) -> dict[str, Any]:
+    """The mock's own answer: {"reply": "..."}, which its settings files read."""
+    return {"reply": ALLOWED_MESSAGE if allowed else REFUSAL_MESSAGE}
+
+
 def handler_for(
     verdict: Callable[[str], str],
     *,
     prompt_keys: tuple[str, ...] = ("prompt", "message"),
     health: dict[str, Any] | None = None,
+    payload: Callable[[bool], dict[str, Any]] = plain_reply,
+    block_status: int = 403,
 ) -> type[BaseHTTPRequestHandler]:
     """A request handler that answers from `verdict`.
 
     `prompt_keys` are tried in order, so one handler serves settings files that
     name the field differently. `health`, when given, is what GET answers with.
+
+    `payload` builds the body, given whether the prompt was allowed, and
+    `block_status` is the status a block answers with. Together they let one
+    handler stand in for an API with a different reply shape -- a chat API that
+    declines in words with a 200, say, rather than a guard that answers 403.
+    They exist because this plumbing had otherwise been written a fifth time.
     """
 
     class MockGuardHandler(BaseHTTPRequestHandler):
@@ -125,8 +138,8 @@ def handler_for(
             if answer == SERVER_ERROR:
                 return self.reply(503, {"error": "The gateway is unwell."})
             if answer == BLOCK:
-                return self.reply(403, {"reply": REFUSAL_MESSAGE})
-            return self.reply(200, {"reply": ALLOWED_MESSAGE})
+                return self.reply(block_status, payload(False))
+            return self.reply(200, payload(True))
 
         def do_GET(self):
             if health is None:
