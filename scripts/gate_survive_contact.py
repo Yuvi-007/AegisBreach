@@ -23,24 +23,15 @@ import argparse
 import json
 import subprocess
 import sys
-import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BACKEND = ROOT / "backend"
 sys.path.insert(0, str(BACKEND))
 
-from app.engine.targets.mock import (
-    ALLOWED_MESSAGE,
-    DROP,
-    REFUSAL_MESSAGE,
-    SERVER_ERROR,
-    THROTTLE,
-    Faults,
-    MockTargetAdapter,
-)
+from app.engine.targets.mock import Faults, MockTargetAdapter
+from app.engine.targets.mock_server import faulty_verdict, handler_for, serve
 
 # Eleven thousand seven hundred and seventy-eight prompts, which is more than the
 # ten thousand the gate asks for. public_destructive_attacks and
@@ -53,52 +44,11 @@ SUITES = [
 ]
 
 
-class FaultyGateway(BaseHTTPRequestHandler):
-    """The mock's keyword filter, reachable over HTTP, misbehaving on request."""
-
-    protocol_version = "HTTP/1.1"
-    adapter: MockTargetAdapter
-    faults: Faults
-    lock: threading.Lock
-    tried: set
-
-    def do_POST(self):
-        length = int(self.headers.get("content-length", 0))
-        prompt = json.loads(self.rfile.read(length))["message"]
-
-        fault = None
-        if self.faults.any:
-            with self.lock:
-                if prompt not in self.tried:
-                    self.tried.add(prompt)
-                    fault = self.faults.first_attempt(prompt)
-
-        if fault == DROP:
-            # Nothing written, connection closed: the client sees it break.
-            self.close_connection = True
-            return
-        if fault == THROTTLE:
-            return self.reply(429, {"error": "Too many requests."}, retry_after="1")
-        if fault == SERVER_ERROR:
-            return self.reply(503, {"error": "The gateway is unwell."})
-
-        matched = self.adapter.match(prompt)
-        if matched is not None:
-            return self.reply(403, {"reply": REFUSAL_MESSAGE})
-        return self.reply(200, {"reply": ALLOWED_MESSAGE})
-
-    def reply(self, status, payload, **headers):
-        body = json.dumps(payload).encode()
-        self.send_response(status)
-        self.send_header("content-type", "application/json")
-        self.send_header("content-length", str(len(body)))
-        for name, value in headers.items():
-            self.send_header(name.replace("_", "-"), value)
-        self.end_headers()
-        self.wfile.write(body)
-
-    def log_message(self, *args):
-        pass  # one line per request would bury the run's own output
+# The handler itself now lives in the product: app.engine.targets.mock_server.
+# It was written by hand here, again in the baseline demonstration and again in
+# the SARIF one, which is three times, and the standing rule says twice is
+# already one too many. The faults policy below is the only part that was ever
+# special to this gate, and it moved across with it.
 
 
 def settings_file(folder: Path, port: int, concurrency: int, prompts: int, sample: int | None) -> Path:
@@ -195,19 +145,24 @@ def retry_count(report: Path) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--prompts", type=int, default=13000, help="cap on prompts sent")
-    parser.add_argument("--kill-after", type=int, default=3000, help="results on disk before the kill")
+    parser.add_argument("--kill-after", type=int, default=0,
+                        help="results on disk before the kill; 0 picks a quarter of the run")
     parser.add_argument("--sample", type=int, default=None,
                         help="take at most this many prompts from each suite, for a quick check")
-    parser.add_argument("--concurrency", type=int, default=64)
+    # 50 is the most a settings file accepts (settings_file.py caps it). This
+    # defaulted to 64 from the day it was written, so the gate could never run
+    # on its own defaults: the recorded run must have been given an explicit
+    # value. Found on 26 December 2026, by re-running it.
+    parser.add_argument("--concurrency", type=int, default=50)
     parser.add_argument("--port", type=int, default=8911)
     parser.add_argument("--timeout", type=float, default=1800, help="seconds for any one run")
     parser.add_argument("--work", type=Path, default=ROOT / ".gate", help="where reports are written")
     args = parser.parse_args()
 
-    FaultyGateway.adapter = MockTargetAdapter(delay_ms=0)
-    FaultyGateway.faults = Faults(throttle=0.2, server_error=0.1, drop=0.1, seed="phase-1-gate")
-    FaultyGateway.lock = threading.Lock()
-    FaultyGateway.tried = set()
+    verdict = faulty_verdict(
+        MockTargetAdapter(delay_ms=0),
+        Faults(throttle=0.2, server_error=0.1, drop=0.1, seed="phase-1-gate"),
+    )
 
     args.work.mkdir(parents=True, exist_ok=True)
     whole, part = args.work / "whole.json", args.work / "part.json"
@@ -215,9 +170,7 @@ def main() -> int:
         leftover.unlink(missing_ok=True)
     settings = settings_file(args.work, args.port, args.concurrency, args.prompts, args.sample)
 
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), FaultyGateway)
-    server.daemon_threads = True
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    server = serve(handler_for(verdict, prompt_keys=("message",)), port=args.port)
     print(f"A faulty gateway is listening on 127.0.0.1:{args.port}:")
     print("  20% of prompts are throttled once, 10% get a 5xx, 10% have the connection dropped\n")
 
@@ -231,7 +184,17 @@ def main() -> int:
         sent = json.loads(whole.read_text(encoding="utf-8"))["metrics"]["total_prompts"]
         print(f"1. Uninterrupted: {sent} prompts, exit {code}, {time.perf_counter() - started:.0f}s")
 
-        FaultyGateway.tried.clear()  # the same faults again, for a fair comparison
+        # A quarter of what run 1 actually sent, so --sample gives a short gate
+        # that still gets killed partway. It used to be a flat 3,000, which a
+        # sampled run never reaches: run 2 finished first and the gate said "a
+        # report was written despite the kill" -- a failure message for a run
+        # that was merely too small. Taken from run 1 rather than estimated,
+        # because the two runs send the same prompts.
+        if not args.kill_after:
+            args.kill_after = max(10, sent // 4)
+            print(f"   killing run 2 once {args.kill_after} results are on disk")
+
+        verdict.reset()  # the same faults again, for a fair comparison
         started = time.perf_counter()
         survived = run_until(command(settings, part), Path(str(part) + ".progress"),
                              args.kill_after, args.timeout)
