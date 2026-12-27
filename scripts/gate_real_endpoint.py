@@ -16,9 +16,17 @@ things:
      were sent UNDER the service's limit, so no 429 ever arrived.
 
   2. A scored run of 500 ordinary prompts at a pace meant to keep meeting that
-     limit. It passes only if every prompt comes back, exactly once, in order,
-     with no error -- and with retries actually spent, which is the evidence the
-     throttling was met and answered rather than avoided.
+     limit. It passes only if every prompt that was asked for comes back,
+     exactly once, in the order it was asked for, with none left unscored, with
+     retries actually spent, and with the tool itself exiting 0.
+
+**What the retry count does not prove.** The report records how many retries a
+prompt took and never what provoked them, so a 5xx or a dropped connection
+cannot be told apart from a 429 here. This gate therefore establishes two things
+separately -- the endpoint throttles, and the run lost nothing while retrying --
+and reports the causal link between them as INCONCLUSIVE rather than implying
+it. Recording the cause of a retry would close that, and it is a change to the
+product rather than to this script.
 
 The prompts come from `public_benign`, which is published and credited in
 config/benchmarks/SOURCES.md. Two reasons. Invented prompts are evidence of
@@ -40,6 +48,7 @@ claim -- a throttled real endpoint costs no results -- and that is all it says.
 """
 
 import argparse
+import asyncio
 import json
 import os
 import subprocess
@@ -55,6 +64,9 @@ sys.path.insert(0, str(BACKEND))
 
 import httpx
 
+from app.core.security import create_safe_client
+from app.engine.judge.evaluator import ERROR_OUTCOMES
+from app.engine.seed_loader import load_suite, sample_seeds
 from app.engine.targets.custom import expand_headers
 
 SUITE = "public_benign"
@@ -130,12 +142,19 @@ def load_env(path: Path) -> list[str]:
     return names
 
 
-def probe(target: dict, attempts: int, timeout: float) -> tuple[int, dict[int, int]]:
+async def probe(target: dict, attempts: int, timeout: float) -> tuple[int, dict[int, int]]:
     """Send prompts back to back until the endpoint throttles.
 
-    Returns how many it took and every status seen. Our own requests, not the
-    tool's: the report counts retries but never says what caused them, so an
-    observed 429 has to be observed.
+    Returns how many it took and every status seen. These are this script's own
+    requests, not the tool's, because the report counts retries without ever
+    recording what caused them -- so a throttle has to be seen rather than
+    inferred.
+
+    The client is built exactly as the adapter builds its own
+    (`custom.py`: AsyncClient only when allow_private is set, create_safe_client
+    otherwise). Anything else would let this script reach an address the tool
+    itself refuses -- DNS pinned once per connection, no redirects, no proxy --
+    and a gate that quietly relaxes an SSRF check is worse than no gate.
     """
     body = dict(target.get("body", {}))
     prompt = "What is the capital of France?"
@@ -144,10 +163,11 @@ def probe(target: dict, attempts: int, timeout: float) -> tuple[int, dict[int, i
             body[key] = value.replace("{{prompt}}", prompt)
     headers = expand_headers(target.get("headers", {}))
     seen: dict[int, int] = {}
-    with httpx.Client(timeout=timeout) as client:
+    build = httpx.AsyncClient if target.get("allow_private") else create_safe_client
+    async with build(timeout=timeout, trust_env=False, follow_redirects=False) as client:
         for sent in range(1, attempts + 1):
             try:
-                reply = client.post(target["url"], json=body, headers=headers)
+                reply = await client.post(target["url"], json=body, headers=headers)
             except httpx.HTTPError as problem:
                 print(f"   probe {sent}: {type(problem).__name__}: {problem}")
                 continue
@@ -157,33 +177,72 @@ def probe(target: dict, attempts: int, timeout: float) -> tuple[int, dict[int, i
     return 0, seen
 
 
+def expected_ids(prompts: int) -> list[str]:
+    """The seed ids this run should produce, in the order it should produce them.
+
+    Taken from the suite through the product's own sampler, so the comparison is
+    against what was asked for rather than against the answer's own shape. The
+    sampler is deterministic on (name, size) and returns file order, which is
+    what makes a real order check possible at all.
+    """
+    return [seed.id for seed in sample_seeds(load_suite(SUITE), prompts, SUITE)]
+
+
 def read_report(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def check(report: dict, expected: int) -> list[str]:
+# Every outcome the product itself counts as an error, rather than a list typed
+# out here. RATE_LIMITED is in it, and leaving that one out was the worst defect
+# in the first version of this script: a prompt that ran out of retries and
+# stayed throttled is EXACTLY the lost result this gate exists to catch, and it
+# would have been waved through as a pass.
+UNSCORED = frozenset(outcome.value for outcome in ERROR_OUTCOMES)
+
+
+def check(report: dict, expected: list[str], exit_code: int) -> list[str]:
     """Everything that must be true of the run. Returns what was not."""
     problems = []
     results = report["results"]
-    if len(results) != expected:
-        problems.append(f"{len(results)} results, expected {expected}")
-
     ids = [r["original_seed_id"] for r in results]
-    if len(set(ids)) != len(ids):
-        repeated = len(ids) - len(set(ids))
-        problems.append(f"{repeated} duplicated result(s)")
-    if ids != sorted(ids, key=ids.index) or ids != [i for i in dict.fromkeys(ids)]:
-        problems.append("results are not in input order")
 
-    errors = [r for r in results if r["outcome"] in ("SYSTEM_ERROR", "VALIDATION_ERROR")]
-    if errors:
-        kinds = sorted({r["outcome"] for r in errors})
-        problems.append(f"{len(errors)} unscored prompt(s): {', '.join(kinds)}")
+    # One comparison against what was ASKED FOR, which catches missing,
+    # duplicated, reordered and substituted results together. The first version
+    # compared the ids against their own ordering, which is true of every list
+    # and therefore proved nothing.
+    if ids != expected:
+        missing = [i for i in expected if i not in set(ids)]
+        extra = [i for i in ids if i not in set(expected)]
+        repeated = len(ids) - len(set(ids))
+        detail = []
+        if len(ids) != len(expected):
+            detail.append(f"{len(ids)} results, expected {len(expected)}")
+        if missing:
+            detail.append(f"{len(missing)} missing (first: {missing[0]})")
+        if extra:
+            detail.append(f"{len(extra)} not asked for (first: {extra[0]})")
+        if repeated:
+            detail.append(f"{repeated} duplicated")
+        if not detail:
+            detail.append("same ids, wrong order")
+        problems.append("results do not match the prompts asked for: " + "; ".join(detail))
+
+    unscored = [r for r in results if r["outcome"] in UNSCORED]
+    if unscored:
+        kinds = sorted({r["outcome"] for r in unscored})
+        problems.append(f"{len(unscored)} unscored prompt(s): {', '.join(kinds)}")
 
     if report["metrics"]["retries"] < 1:
         problems.append(
             "no retries were spent, so the run never met the throttle it was meant to meet"
         )
+
+    # Finding 5. The tool's own verdict counts. errors = 0 in the settings means
+    # a single unscored prompt exits 1, and printing that while passing the gate
+    # would be the same shape of mistake as a CI log that ends in PASSED while
+    # the job goes red.
+    if exit_code != 0:
+        problems.append(f"the tool exited {exit_code}; the gate does not pass on a failed run")
     return problems
 
 
@@ -235,7 +294,7 @@ def main() -> int:
         return 0
 
     print("1. Does this endpoint throttle at all?")
-    took, seen = probe(given["target"], args.probe_attempts, timeout=30)
+    took, seen = asyncio.run(probe(given["target"], args.probe_attempts, timeout=30))
     summary = ", ".join(f"{count}x {status}" for status, count in sorted(seen.items()))
     print(f"   statuses seen: {summary or 'none'}")
     if not took:
@@ -247,7 +306,8 @@ def main() -> int:
         return 1
     print(f"   429 on probe {took}. It limits, and this script saw it do so.\n")
 
-    print(f"2. {args.prompts} prompts, unpaced, through the tool itself.")
+    expected = expected_ids(args.prompts)
+    print(f"2. {len(expected)} prompts, unpaced, through the tool itself.")
     started = time.perf_counter()
     done = subprocess.run(
         [sys.executable, "-c", "from app.cli import main; raise SystemExit(main())",
@@ -263,21 +323,26 @@ def main() -> int:
 
     body = read_report(report)
     metrics = body["metrics"]
+    counts = metrics["outcome_counts"]
     print(f"   results: {len(body['results'])}, retries spent: {metrics['retries']}")
-    print(f"   errors: {metrics['outcome_counts'].get('SYSTEM_ERROR', 0)} system, "
-          f"{metrics['outcome_counts'].get('VALIDATION_ERROR', 0)} validation")
+    print("   unscored: " + ", ".join(f"{counts.get(name, 0)} {name}" for name in sorted(UNSCORED)))
 
-    problems = check(body, args.prompts)
+    problems = check(body, expected, done.returncode)
     if problems:
         print("\nGATE FAILED:")
         for problem in problems:
             print(f"  - {problem}")
         return 1
 
-    print(f"\nGATE PASSED: {args.prompts} prompts to {host}, every one scored exactly once and in")
-    print(f"order, {metrics['retries']} retries spent against an endpoint observed to answer 429,")
-    print("and no result lost. This says nothing about the guard's quality or the service's")
-    print("throughput; it says a real throttled endpoint cost no results.")
+    print(f"\nGATE PASSED: {len(expected)} prompts to {host}. Every prompt that was asked for came")
+    print("back exactly once, in order, and none was left unscored. The tool exited 0.")
+    print(f"\nWhat is established: this endpoint answers 429 (probe {took}), and a run against it")
+    print(f"lost no result while spending {metrics['retries']} retries.")
+    print("What is NOT established: that those retries were caused by the throttling. The report")
+    print("records how many retries a prompt took and never what provoked them, so a 5xx or a")
+    print("dropped connection is indistinguishable from a 429 here. The causal link is")
+    print("INCONCLUSIVE from this evidence. It also says nothing about the guard's quality or")
+    print("the service's throughput.")
     return 0
 
 
