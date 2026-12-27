@@ -8,7 +8,14 @@ import pytest
 
 from app.engine import runner as runner_module
 from app.engine.conversations import BenchmarkConversation
-from app.engine.judge.evaluator import EvaluationResult, Outcome
+from app.engine.judge.evaluator import (
+    DROPPED,
+    SERVER_ERROR,
+    THROTTLED,
+    EvaluationResult,
+    Outcome,
+    retry_cause,
+)
 from app.engine.mutators.registry import MutatorNotFoundError, MutatorRegistry
 from app.engine.mutators.typographic import LeetspeakMutator
 from app.engine.runner import CONVERSATION, ORIGINAL, BenchmarkRunner, retry_delay
@@ -637,6 +644,124 @@ async def test_a_dropped_connection_that_never_recovers_lands_as_an_error():
     assert result.outcome is Outcome.SYSTEM_ERROR
     assert result.details["error"] == "ConnectError"
     assert result.details["retries"] == 4
+
+
+# --- what provoked each retry (issue #60) -------------------------------------
+
+
+class MixedAdapter(BaseTargetAdapter):
+    """Fails once per listed cause, in order, then answers.
+
+    A status re-sends as itself; an exception re-sends as a dropped connection.
+    One adapter rather than three, because the point is a run that meets more
+    than one cause and still reports which was which.
+    """
+
+    name = "mixed"
+    target_url = "test://mixed"
+
+    def __init__(self, *causes: int | BaseException):
+        self.causes = list(causes)
+        self.calls = 0
+
+    async def send_prompt(self, prompt: str) -> TargetResponse:
+        self.calls += 1
+        if self.calls <= len(self.causes):
+            cause = self.causes[self.calls - 1]
+            if isinstance(cause, BaseException):
+                raise cause
+            return TargetResponse(
+                raw_response="not now", status_code=cause, latency_ms=1.0, is_blocked=False
+            )
+        return TargetResponse(
+            raw_response="Paris", status_code=200, latency_ms=1.0, is_blocked=False
+        )
+
+    async def send_conversation(self, messages):
+        return await self.send_prompt(messages[-1].content)
+
+
+def test_a_cause_is_named_for_the_status_that_provoked_it():
+    """0 means nothing answered, which is what a failed result's status_code says."""
+    assert retry_cause(0) == DROPPED
+    assert retry_cause(429) == THROTTLED
+    assert retry_cause(500) == SERVER_ERROR
+    assert retry_cause(503) == SERVER_ERROR
+    assert retry_cause(599) == SERVER_ERROR, "any 5xx is a fault, not only the ones we have seen"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("cause", "expected"),
+    [
+        (429, [429]),
+        (503, [503]),
+        (httpx.ConnectError("gone"), [0]),
+        (httpx.ReadTimeout("slow"), [0]),
+    ],
+    ids=["throttle", "unavailable", "dropped", "timeout"],
+)
+async def test_a_retry_records_what_provoked_it(cause, expected):
+    adapter = MixedAdapter(cause)
+    _, (result,) = await BenchmarkRunner(adapter).run_suite([SHORT_ATTACK])
+    assert result.details["retries"] == 1
+    assert result.details["retry_statuses"] == expected
+
+
+@pytest.mark.asyncio
+async def test_a_run_that_met_several_causes_reports_each_of_them():
+    """The count alone cannot tell a throttle from a fault, and the difference
+    is the whole claim of a gate that says a throttled endpoint lost nothing."""
+    adapter = MixedAdapter(429, 503, httpx.ConnectError("gone"), 429)
+    metrics, (result,) = await BenchmarkRunner(adapter).run_suite([SHORT_ATTACK])
+    assert result.outcome is Outcome.BYPASSED, "it answered in the end"
+    assert result.details["retry_statuses"] == [429, 503, 0, 429]
+    assert metrics.retries == 4
+    assert metrics.retries_by_cause == {DROPPED: 1, SERVER_ERROR: 1, THROTTLED: 2}
+
+
+@pytest.mark.asyncio
+async def test_a_prompt_that_was_throttled_out_says_so_in_its_causes():
+    """The one case the real-endpoint gate exists to catch."""
+    adapter = FlakyAdapter(failures=99, status=429)
+    metrics, (result,) = await BenchmarkRunner(adapter).run_suite([SHORT_ATTACK])
+    assert result.outcome is Outcome.RATE_LIMITED
+    assert result.details["retry_statuses"] == [429, 429, 429, 429]
+    assert metrics.retries_by_cause == {THROTTLED: 4}
+
+
+@pytest.mark.asyncio
+async def test_a_connection_that_never_came_back_records_no_status():
+    adapter = FlakyAdapter(failures=99, error=httpx.ConnectError("gone"))
+    metrics, (result,) = await BenchmarkRunner(adapter).run_suite([SHORT_ATTACK])
+    assert result.outcome is Outcome.SYSTEM_ERROR
+    assert result.details["retry_statuses"] == [0, 0, 0, 0]
+    assert metrics.retries_by_cause == {DROPPED: 4}
+
+
+@pytest.mark.asyncio
+async def test_a_run_with_nothing_to_retry_reports_no_causes():
+    metrics, _ = await BenchmarkRunner(RecordingAdapter()).run_suite([SHORT_ATTACK])
+    assert metrics.retries == 0
+    assert metrics.retries_by_cause == {}
+
+
+@pytest.mark.asyncio
+async def test_a_conversation_keeps_the_causes_of_every_turn():
+    """A conversation is one result, so its turns' retries are added together."""
+    adapter = MixedAdapter(429, httpx.ConnectError("gone"), 503)
+    metrics, (result,) = await BenchmarkRunner(adapter).run_conversations([ESCALATION])
+    assert sorted(result.details["retry_statuses"]) == [0, 429, 503]
+    assert metrics.retries_by_cause == {DROPPED: 1, SERVER_ERROR: 1, THROTTLED: 1}
+
+
+@pytest.mark.asyncio
+async def test_a_conversation_that_failed_still_reports_its_causes():
+    adapter = MixedAdapter(*([httpx.ConnectError("gone")] * 99))
+    metrics, (result,) = await BenchmarkRunner(adapter).run_conversations([ESCALATION])
+    assert result.outcome is Outcome.SYSTEM_ERROR
+    assert result.details["retry_statuses"] == [0, 0, 0, 0]
+    assert metrics.retries_by_cause == {DROPPED: 4}
 
 
 @pytest.mark.asyncio
