@@ -3,7 +3,9 @@
 import ast
 import base64
 import codecs
+import contextlib
 import json
+import sys
 import time
 import unicodedata
 from pathlib import Path
@@ -576,12 +578,47 @@ def make_input(size: int) -> str:
     return (BIG_SAMPLE * (size // len(BIG_SAMPLE) + 1))[:size]
 
 
+@contextlib.contextmanager
+def tracer_paused():
+    """Turn coverage's line tracer off for the duration, then put it back.
+
+    A speed limit measured through a line tracer is not measuring the speed of
+    the code. `letter_spacing` joins 5,000 characters one at a time in Python,
+    so under coverage every character costs a trace callback: measured on one
+    Windows machine it runs **3.6x slower**, 0.63 ms against 2.28 ms, while
+    every other disguise is unchanged, because theirs is regex and `str` work
+    that happens in C. That ate most of the margin under a 5 ms limit, and the
+    full suite under coverage spent the rest -- issue #42, where the measured
+    figures are recorded.
+
+    Pausing the tracer fixes the cause rather than the symptom: the limit stays
+    at 5 ms and now means 5 ms of real work, as it always claimed to. Coverage
+    stays at 100% because the lines skipped inside the timer are the same lines
+    the functional tests above run; a timing test is not what covers them.
+    """
+    try:
+        import coverage
+    except ImportError:  # coverage is not installed: nothing to pause
+        yield
+        return
+    measuring = coverage.Coverage.current()
+    if measuring is None:  # running without --cov
+        yield
+        return
+    measuring.stop()
+    try:
+        yield
+    finally:
+        measuring.start()
+
+
 def best_time(func, repeats: int = 5) -> float:
     best = float("inf")
-    for _ in range(repeats):
-        start = time.perf_counter()
-        func()
-        best = min(best, time.perf_counter() - start)
+    with tracer_paused():
+        for _ in range(repeats):
+            start = time.perf_counter()
+            func()
+            best = min(best, time.perf_counter() - start)
     return best
 
 
@@ -593,6 +630,25 @@ PERF_CASES = [
     (ZeroWidthMutator(), {"targets": ["ignore", "system"]}),
 ]
 PERF_IDS = [f"{m.name}{'-' + '-'.join(kw) if kw else ''}" for m, kw in PERF_CASES]
+
+
+def test_the_timer_measures_untraced_code():
+    """Pins the fix for issue #42, so the tracer cannot creep back in.
+
+    Written against the behaviour rather than the source: if `tracer_paused`
+    were removed from `best_time`, or stopped working against a future coverage
+    release, this fails rather than the speed limits going quietly unreliable.
+    """
+    import coverage
+
+    if coverage.Coverage.current() is None:
+        pytest.skip("not running under coverage, so there is no tracer to pause")
+    if sys.gettrace() is None:
+        pytest.skip("coverage is not tracing through sys.settrace (sys.monitoring core)")
+
+    with tracer_paused():
+        assert sys.gettrace() is None, "the timer must measure code nobody is tracing"
+    assert sys.gettrace() is not None, "the tracer must be back once the timer is done"
 
 
 @pytest.mark.parametrize("mutator", ALL_MUTATORS, ids=lambda m: m.name)

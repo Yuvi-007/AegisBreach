@@ -124,6 +124,38 @@ Throttling and interruption recovery are tested separately on loopback.
 The [HTTP conversation limitation](example-targets.md#known-limitation-51)
 remains open.
 
+### What that check does not cover, and the harness for it
+
+The run above was paced under the service's limit, so **no 429 ever arrived** and the retry
+path was never exercised against a real endpoint. It shows delivery. It does not show that a
+throttled endpoint costs no results, which is what the roadmap asked for.
+
+`scripts/gate_real_endpoint.py` is the committed harness for the missing half. Give it a
+settings file describing any real target:
+
+```sh
+python scripts/gate_real_endpoint.py config/examples/your-target.toml
+```
+
+It sends probes of its own first, through the same client the adapter uses, and **refuses to
+score anything until it has seen a 429**, because a run that never meets a limit proves only
+what is already proved. It then sends 500 prompts from the published `public_benign` suite,
+unpaced, and passes only if the results match the prompts that were asked for exactly — same
+ids, same order, none missing, duplicated or substituted — with none left unscored by any of
+the product's error outcomes, with retries actually spent, and with the tool itself exiting 0.
+A settings file that sets `requests_per_minute` is rejected outright.
+
+**It reports one thing as inconclusive, on purpose.** The report records how many retries a
+prompt took and never what provoked them, so a 5xx or a dropped connection cannot be told
+apart from a 429. The gate establishes that the endpoint throttles and that the run lost
+nothing while retrying; it does not claim the retries were caused by the throttling.
+
+Exercised on 27 December 2026 against a loopback guard that answers 429 to every fourth
+request: 429 observed on probe 3, then 60 prompts delivered with 20 retries spent and nothing
+lost. A guard that never throttled was correctly refused, and a paced settings file was
+correctly rejected. **That proves the harness, not the gate** — the gate needs a real service,
+and it has not been run against one.
+
 ### CLI report memory on Windows
 
 With Python 3.12, a synthetic run wrote 107,454 numbered inventory replies through
