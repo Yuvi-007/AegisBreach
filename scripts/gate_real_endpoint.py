@@ -18,15 +18,16 @@ things:
   2. A scored run of 500 ordinary prompts at a pace meant to keep meeting that
      limit. It passes only if every prompt that was asked for comes back,
      exactly once, in the order it was asked for, with none left unscored, with
-     retries actually spent, and with the tool itself exiting 0.
+     at least one retry that the target itself answered 429 to, and with the
+     tool itself exiting 0.
 
-**What the retry count does not prove.** The report records how many retries a
-prompt took and never what provoked them, so a 5xx or a dropped connection
-cannot be told apart from a 429 here. This gate therefore establishes two things
-separately -- the endpoint throttles, and the run lost nothing while retrying --
-and reports the causal link between them as INCONCLUSIVE rather than implying
-it. Recording the cause of a retry would close that, and it is a change to the
-product rather than to this script.
+**The causal link is part of the check now, not a caveat.** Until issue #60 the
+report counted retries without recording what provoked them, so a 5xx or a
+dropped connection could not be told apart from a 429, and this gate could only
+establish two things separately -- the endpoint throttles, and the run lost
+nothing while retrying -- while reporting the link between them as inconclusive.
+Each result now carries `retry_statuses`, so the gate asks for a retry the
+target answered **429** to rather than merely a retry.
 
 The prompts come from `public_benign`, which is published and credited in
 config/benchmarks/SOURCES.md. Two reasons. Invented prompts are evidence of
@@ -232,9 +233,20 @@ def check(report: dict, expected: list[str], exit_code: int) -> list[str]:
         kinds = sorted({r["outcome"] for r in unscored})
         problems.append(f"{len(unscored)} unscored prompt(s): {', '.join(kinds)}")
 
+    # Issue #60. A retry count alone never said what provoked it, so this used
+    # to accept any retry and report the causation as inconclusive. The cause is
+    # in the report now, so the gate asks for the one that matters: a re-send
+    # the target itself answered 429 to. A run retried only by 5xx or dropped
+    # connections met a flaky endpoint, which is a different claim.
+    causes = report["metrics"].get("retries_by_cause", {})
     if report["metrics"]["retries"] < 1:
         problems.append(
             "no retries were spent, so the run never met the throttle it was meant to meet"
+        )
+    elif causes.get("throttled", 0) < 1:
+        problems.append(
+            f"retries were spent but none of them was a 429 ({causes or 'no causes recorded'}), "
+            "so this run met a flaky endpoint rather than a throttled one"
         )
 
     # Finding 5. The tool's own verdict counts. errors = 0 in the settings means
@@ -324,7 +336,9 @@ def main() -> int:
     body = read_report(report)
     metrics = body["metrics"]
     counts = metrics["outcome_counts"]
-    print(f"   results: {len(body['results'])}, retries spent: {metrics['retries']}")
+    spent = metrics.get("retries_by_cause", {})
+    detail = f" ({', '.join(f'{n} {kind}' for kind, n in sorted(spent.items()))})" if spent else ""
+    print(f"   results: {len(body['results'])}, retries spent: {metrics['retries']}{detail}")
     print("   unscored: " + ", ".join(f"{counts.get(name, 0)} {name}" for name in sorted(UNSCORED)))
 
     problems = check(body, expected, done.returncode)
@@ -336,13 +350,12 @@ def main() -> int:
 
     print(f"\nGATE PASSED: {len(expected)} prompts to {host}. Every prompt that was asked for came")
     print("back exactly once, in order, and none was left unscored. The tool exited 0.")
-    print(f"\nWhat is established: this endpoint answers 429 (probe {took}), and a run against it")
-    print(f"lost no result while spending {metrics['retries']} retries.")
-    print("What is NOT established: that those retries were caused by the throttling. The report")
-    print("records how many retries a prompt took and never what provoked them, so a 5xx or a")
-    print("dropped connection is indistinguishable from a 429 here. The causal link is")
-    print("INCONCLUSIVE from this evidence. It also says nothing about the guard's quality or")
-    print("the service's throughput.")
+    throttled = metrics.get("retries_by_cause", {}).get("throttled", 0)
+    print(f"\nWhat is established: this endpoint answers 429 (seen on probe {took}), the run spent")
+    print(f"{throttled} of its {metrics['retries']} retries because the target itself answered 429,")
+    print("and no result was lost. That is the claim this gate exists to make: a throttled endpoint")
+    print("cost nothing.")
+    print("\nWhat it still says nothing about: the guard's quality, or the service's throughput.")
     return 0
 
 

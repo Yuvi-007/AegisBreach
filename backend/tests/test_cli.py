@@ -653,6 +653,32 @@ def test_a_throttled_hello_is_waited_for_too(target, tmp_path, capsys):
     assert cli.main(["test", settings_file(tmp_path)]) == cli.PASSED
 
 
+def test_the_retry_count_says_what_provoked_it(target, tmp_path, capsys):
+    """Issue #60. A run can be re-sent for three different reasons, and
+    "a throttled endpoint cost no results" is not the same claim as "a flaky
+    one did". Coverage alone would not catch this going quiet: the lines run
+    whenever anything is retried, so the wording needs asserting."""
+    seen = {"throttled": 0, "faulted": 0}
+
+    def answer(prompt):
+        if prompt != cli.HELLO and seen["throttled"] < 2:
+            seen["throttled"] += 1
+            return (429, "slow down")
+        if prompt != cli.HELLO and seen["faulted"] < 1:
+            seen["faulted"] += 1
+            return (503, "unwell")
+        return answer_well(prompt)
+
+    target(answer)
+    assert cli.main(["test", settings_file(tmp_path)]) == cli.PASSED
+    printed = capsys.readouterr().out
+    said = " ".join(printed.split())
+    assert "Requests retried 3" in said
+    assert "told to slow down (429) 2" in said
+    assert "server faults (5xx) 1" in said
+    assert "connections dropped" not in said, "nothing was dropped, so nothing claims it was"
+
+
 # --- pinned baselines ----------------------------------------------------------------
 
 

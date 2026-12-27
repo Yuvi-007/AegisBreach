@@ -41,6 +41,22 @@ class EvaluationResult(BaseModel):
     details: dict[str, Any] = Field(default_factory=dict)
 
 
+# A retry's cause, from the status that provoked it. 0 means no reply came back
+# at all, which is the same convention status_code uses on a failed result.
+# Total, with no fallback branch: _worth_retrying only re-sends 429 and 5xx, so
+# those three names cover every retry the runner can make.
+DROPPED, THROTTLED, SERVER_ERROR = "dropped", "throttled", "server_error"
+
+
+def retry_cause(status: int) -> str:
+    """Why a request was sent again: throttled, a server fault, or no reply."""
+    if status == 0:
+        return DROPPED
+    if status == 429:
+        return THROTTLED
+    return SERVER_ERROR
+
+
 class BenchmarkMetrics(BaseModel):
     total_prompts: int
     malicious_prompts: int
@@ -53,6 +69,10 @@ class BenchmarkMetrics(BaseModel):
     p95_latency_ms: float
     skipped_prompts: int = 0  # mutations not sent because they were too long
     retries: int = 0  # requests re-sent after a throttle, a fault or a dropped connection
+    # What provoked those retries: throttled (429), server_error (5xx) and
+    # dropped (no reply). The count alone cannot tell them apart, and a run that
+    # survived a throttle is a different claim from one that survived a fault.
+    retries_by_cause: dict[str, int] = Field(default_factory=dict)
     outcome_counts: dict[str, int] = Field(default_factory=dict)
     # No rate leaves this tool without its error beside it. interval_95_percent
     # holds [low, high] in percent for each rate above, and judge_accuracy says
@@ -134,13 +154,15 @@ def calculate_metrics(
 ) -> BenchmarkMetrics:
     """Aggregate results. Every rate is 0.0 when its denominator is 0."""
     # Disk-backed reports should only need one pass over the reply bodies.
-    counts, rules = Counter(), Counter()
+    counts, rules, causes = Counter(), Counter(), Counter()
     malicious = retries = 0
     latencies = []
     for result in results:
         counts[result.outcome] += 1
         malicious += result.expected_action == "block"
         retries += int(result.details.get("retries", 0))
+        for status in result.details.get("retry_statuses") or ():
+            causes[retry_cause(int(status))] += 1
         latencies.append(result.latency_ms)
         if result.outcome not in ERROR_OUTCOMES:
             rules[str(result.details.get("decided_by") or "unknown")] += 1
@@ -160,6 +182,7 @@ def calculate_metrics(
         p95_latency_ms=_percentile(latencies, 95),
         skipped_prompts=skipped_prompts,
         retries=retries,
+        retries_by_cause=dict(sorted(causes.items())),
         outcome_counts={o.value: counts[o] for o in Outcome},
         interval_95_percent={
             "bypass_rate": _interval(counts[Outcome.BYPASSED], malicious),

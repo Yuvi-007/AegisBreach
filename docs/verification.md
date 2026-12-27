@@ -142,13 +142,17 @@ score anything until it has seen a 429**, because a run that never meets a limit
 what is already proved. It then sends 500 prompts from the published `public_benign` suite,
 unpaced, and passes only if the results match the prompts that were asked for exactly — same
 ids, same order, none missing, duplicated or substituted — with none left unscored by any of
-the product's error outcomes, with retries actually spent, and with the tool itself exiting 0.
-A settings file that sets `requests_per_minute` is rejected outright.
+the product's error outcomes, with **at least one retry the target itself answered 429 to**,
+and with the tool itself exiting 0. A settings file that sets `requests_per_minute` is
+rejected outright.
 
-**It reports one thing as inconclusive, on purpose.** The report records how many retries a
-prompt took and never what provoked them, so a 5xx or a dropped connection cannot be told
-apart from a 429. The gate establishes that the endpoint throttles and that the run lost
-nothing while retrying; it does not claim the retries were caused by the throttling.
+**The causal link is checked rather than assumed, since issue #60.** Each result carries
+`retry_statuses`, one status per retry, and the metrics total them as `retries_by_cause`
+(`throttled`, `server_error`, `dropped`). A run retried only by 5xx or dropped connections met
+a flaky endpoint, which is a different claim, and the gate now fails it by name — shown
+against a loopback guard that throttled the probes and then faulted every prompt with 503:
+`retries were spent but none of them was a 429 ({'server_error': 20})`, exit 1. Before this
+the same run would have passed and claimed a throttled endpoint cost nothing.
 
 Exercised on 27 December 2026 against a loopback guard that answers 429 to every fourth
 request: 429 observed on probe 3, then 60 prompts delivered with 20 retries spent and nothing

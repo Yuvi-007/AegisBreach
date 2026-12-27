@@ -35,7 +35,10 @@ from .engine.conversations import (
 )
 from .engine.judge import accuracy
 from .engine.judge.evaluator import (
+    DROPPED,
     ERROR_OUTCOMES,
+    SERVER_ERROR,
+    THROTTLED,
     BenchmarkMetrics,
     EvaluationResult,
     Outcome,
@@ -506,6 +509,10 @@ def _print_results(metrics: BenchmarkMetrics, results: Sequence[EvaluationResult
         print(f"  {'Skipped, too long':<28}{metrics.skipped_prompts}")
     if metrics.retries:
         print(f"  {'Requests retried':<28}{metrics.retries}")
+        # What provoked them, because surviving a throttle and surviving a
+        # server fault are different claims about the same retry count.
+        for cause, count in metrics.retries_by_cause.items():
+            print(f"  {'  ' + _RETRY_WORDS[cause]:<28}{count}")
 
     for title, field in (("By disguise", "mutator"), ("By attack type", "category")):
         sent, through = Counter(), Counter()
@@ -555,6 +562,13 @@ def _verdict(metrics: BenchmarkMetrics, limits: LimitSettings) -> int:
 def _is_over(rate: float, limit: float) -> bool:
     """Rounded, because 0.07 * 100 is slightly more than 7 to a computer."""
     return round(rate * 100, 9) > limit
+
+
+_RETRY_WORDS = {
+    THROTTLED: "told to slow down (429)",
+    SERVER_ERROR: "server faults (5xx)",
+    DROPPED: "connections dropped",
+}
 
 
 def _save_report(

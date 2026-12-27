@@ -34,9 +34,11 @@ def load_script():
 gate = load_script()
 
 
-def report(ids, *, outcomes=None, retries=1):
+def report(ids, *, outcomes=None, retries=1, causes=None):
     """A report shaped like the real one, carrying only what check() reads."""
     outcomes = outcomes or {}
+    if causes is None and retries:
+        causes = {"throttled": retries}
     results = [
         {"original_seed_id": seed, "outcome": outcomes.get(seed, "BENIGN_PASS")}
         for seed in ids
@@ -44,7 +46,14 @@ def report(ids, *, outcomes=None, retries=1):
     counts: dict[str, int] = {}
     for result in results:
         counts[result["outcome"]] = counts.get(result["outcome"], 0) + 1
-    return {"results": results, "metrics": {"retries": retries, "outcome_counts": counts}}
+    return {
+        "results": results,
+        "metrics": {
+            "retries": retries,
+            "retries_by_cause": causes or {},
+            "outcome_counts": counts,
+        },
+    }
 
 
 ASKED = ["a", "b", "c", "d"]
@@ -103,6 +112,33 @@ def test_a_run_with_no_retries_fails():
     only -- which is what the 26 December attempt already proved."""
     problems = gate.check(report(ASKED, retries=0), ASKED, 0)
     assert any("no retries" in p for p in problems), problems
+
+
+def test_a_run_retried_only_by_faults_is_not_a_throttled_run():
+    """Issue #60. Any retry used to count, and the gate had to call the causal
+    link inconclusive. A 5xx or a dropped connection is a flaky endpoint, which
+    is a different claim from a throttled one."""
+    problems = gate.check(
+        report(ASKED, retries=4, causes={"server_error": 3, "dropped": 1}), ASKED, 0
+    )
+    assert any("none of them was a 429" in p for p in problems), problems
+    assert any("flaky endpoint rather than a throttled one" in p for p in problems), problems
+
+
+def test_a_run_retried_by_a_throttle_among_others_passes():
+    """One 429 is the evidence; the other causes are allowed to be there too."""
+    assert gate.check(
+        report(ASKED, retries=5, causes={"throttled": 1, "server_error": 3, "dropped": 1}),
+        ASKED,
+        0,
+    ) == []
+
+
+def test_a_report_with_no_causes_recorded_fails_rather_than_passing_quietly():
+    """An older report, or one from a tool before issue #60. Absent evidence is
+    not evidence, so the gate refuses it instead of assuming the best."""
+    problems = gate.check(report(ASKED, retries=2, causes={}), ASKED, 0)
+    assert any("no causes recorded" in p for p in problems), problems
 
 
 def test_a_failed_run_fails_the_gate():

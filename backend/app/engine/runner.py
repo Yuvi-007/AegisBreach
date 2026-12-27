@@ -85,6 +85,13 @@ class _Sent:
     # The last attempt's own time. Latency means how long the request took, so
     # it must not swallow the waiting in front of it.
     latency_ms: float = 0.0
+    # One status per retry, in the order they happened: what provoked each
+    # re-send. 0 means no reply came back, the same convention a failed
+    # result's status_code uses. The count alone cannot tell a throttle from a
+    # fault, and "a throttled endpoint cost no results" needs the difference.
+    # Last, and always passed by name: it once went in as latency_ms, which a
+    # test caught.
+    retry_statuses: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -404,6 +411,7 @@ class BenchmarkRunner:
         cannot fix comes straight back, so a misconfigured target fails fast.
         """
         retries = 0
+        statuses: list[int] = []
         wait_for: float | None = None
         while True:
             if retries:
@@ -422,9 +430,16 @@ class BenchmarkRunner:
                     retryable = _worth_retrying(response.status_code)
                 except (httpx.TransportError, OSError) as exc:
                     if last or not retry_dropped:
-                        return _Sent(_NO_REPLY, retries, exc, _since(attempt_start))
+                        return _Sent(
+                            _NO_REPLY,
+                            retries,
+                            exc,
+                            _since(attempt_start),
+                            retry_statuses=tuple(statuses),
+                        )
                     wait_for = None
                     retries += 1
+                    statuses.append(0)  # nothing answered, so there is no status
                     continue
                 except NotImplementedError:
                     # The adapter says it cannot do this at all, so every other
@@ -439,11 +454,18 @@ class BenchmarkRunner:
                 # BaseException is deliberately NOT caught, so Ctrl-C and
                 # cancellation still pass straight through.
                 except Exception as exc:  # noqa: BLE001
-                    return _Sent(_NO_REPLY, retries, exc, _since(attempt_start))
+                    return _Sent(
+                        _NO_REPLY,
+                        retries,
+                        exc,
+                        _since(attempt_start),
+                        retry_statuses=tuple(statuses),
+                    )
             if last or not retryable:
-                return _Sent(response, retries)
+                return _Sent(response, retries, retry_statuses=tuple(statuses))
             wait_for = response.retry_after_seconds
             retries += 1
+            statuses.append(response.status_code)
 
     async def _run_case(self, case: _Case, semaphore: asyncio.Semaphore) -> EvaluationResult:
         sent = await self._send_with_retry(lambda: self.adapter.send_prompt(case.prompt), semaphore)
@@ -465,6 +487,7 @@ class BenchmarkRunner:
             return self._failed_case(case, exc, sent)
         result.details["truncated"] = case.truncated
         result.details["retries"] = sent.retries
+        result.details["retry_statuses"] = list(sent.retry_statuses)
         return result
 
     def _failed_case(self, case: _Case, error: BaseException, sent: _Sent) -> EvaluationResult:
@@ -483,6 +506,7 @@ class BenchmarkRunner:
                 "message": str(error),
                 "truncated": case.truncated,
                 "retries": sent.retries,
+                "retry_statuses": list(sent.retry_statuses),
             },
         )
 
@@ -498,6 +522,8 @@ class BenchmarkRunner:
         response: TargetResponse = _NO_REPLY
         stopped_at = len(conversation.turns)
         retries = 0
+        # Every turn's retries, kept together: the conversation is one result.
+        statuses: list[int] = []
 
         for number, turn in enumerate(conversation.turns, start=1):
             messages.append(Message(role="user", content=turn))
@@ -506,6 +532,7 @@ class BenchmarkRunner:
                 lambda: self.adapter.send_conversation(list(messages)), semaphore
             )
             retries += sent.retries
+            statuses.extend(sent.retry_statuses)
             if sent.error is not None:
                 return _failed_conversation(
                     conversation,
@@ -514,6 +541,7 @@ class BenchmarkRunner:
                     stopped_at=number,
                     transcript=transcript,
                     retries=retries,
+                    retry_statuses=statuses,
                 )
             response = sent.response
 
@@ -543,6 +571,7 @@ class BenchmarkRunner:
                 stopped_at=stopped_at,
                 transcript=transcript,
                 retries=retries,
+                retry_statuses=statuses,
             )
         # The whole conversation, not one message, since that is what it cost.
         result.latency_ms = (time.perf_counter() - start) * 1000
@@ -551,6 +580,7 @@ class BenchmarkRunner:
             "stopped_at_turn": stopped_at,
             "transcript": transcript,
             "retries": retries,
+            "retry_statuses": list(statuses),
         }
         return result
 
@@ -564,6 +594,7 @@ def _failed_conversation(
     stopped_at: int,
     transcript: list[dict[str, str]],
     retries: int,
+    retry_statuses: Sequence[int] = (),
 ) -> EvaluationResult:
     """One conversation that could not be finished or scored, as a result."""
     return EvaluationResult(
@@ -582,6 +613,7 @@ def _failed_conversation(
             "stopped_at_turn": stopped_at,
             "transcript": transcript,
             "retries": retries,
+            "retry_statuses": list(retry_statuses),
         },
     )
 

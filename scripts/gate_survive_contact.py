@@ -141,7 +141,12 @@ def run_until(args: list[str], progress: Path, wanted: int, limit: float) -> int
 #   but latency, is pinned against a target that does not misbehave, by
 #   test_a_killed_run_resumes_to_the_same_report in backend/tests/test_cli.py.
 #   Both retry totals are printed below rather than quietly dropped.
-SKIPPED = ("latency_ms", "retries")
+#
+#   retries_by_cause and retry_statuses (issue #60): the same number, broken
+#   down. They differ for exactly the reason above and for no other, so they
+#   join the existing exception rather than earning a new one. The breakdown is
+#   printed below too.
+SKIPPED = ("latency_ms", "retries", "retries_by_cause", "retry_statuses")
 
 
 def comparable(report: Path):
@@ -158,8 +163,11 @@ def comparable(report: Path):
     return results, metrics
 
 
-def retry_count(report: Path) -> int:
-    return json.loads(report.read_text(encoding="utf-8"))["metrics"]["retries"]
+def retry_count(report: Path) -> str:
+    metrics = json.loads(report.read_text(encoding="utf-8"))["metrics"]
+    causes = metrics.get("retries_by_cause", {})
+    spelt = ", ".join(f"{n} {kind}" for kind, n in sorted(causes.items()))
+    return f"{metrics['retries']}" + (f" ({spelt})" if spelt else "")
 
 
 def main() -> int:
